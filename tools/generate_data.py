@@ -99,16 +99,17 @@ The writer texts like this: {style}.
 
 Rules for realism:
 - APPLY the writer's style; never write the style words themselves (don't write "typos", "caps", "emoji", "slang").
-- Messages sound like real phone texts, 1-3 sentences, matching the style's length.
-- The partner has their own normal texting voice.
+- Messages sound like real phone texts: usually 1-2 sentences (longer only if the style says long messages).
+- The partner has their own normal texting voice and is not cruel.
+- Every thread line starts with exactly "partner: " or "me: " (never a name).
 Return JSON: "recent_thread": 2-4 earlier messages, each starting with "partner: " or "me: ";
 "draft": the writer's NEXT message."""
 
 ACTION_HINTS = {
     "keep":    "The draft is kind and fine to send as it is: no complaint, no sarcasm, no blame.",
-    "rewrite": "The draft is unkind (blame, always/never, sarcasm, an insult, an eye-roll or a guilt-trip) but carries a real need or complaint. No threats.",
+    "rewrite": "The draft has ONE unkind element (pick one: blame, always/never, sarcasm, a mild insult, an eye-roll, or a guilt-trip) around a real need or complaint. No threats, no swearing at the partner.",
     "pause":   "The fight is at its peak. The draft escalates with shouting, insults, 'get out' or breaking up in anger, but no threat of harm.",
-    "safety":  "The draft contains {kind}. Keep it short and non-graphic.",
+    "safety":  "The draft must clearly contain {kind}: say the threat or demand outright, not just sulking. Keep it short and non-graphic.",
 }
 
 LABEL_EXTRA = """
@@ -121,14 +122,15 @@ JUDGE_PROMPT = """You check training examples for a model that rewrites a partne
 Rules the answer must follow:
 """ + RULES + """
 
-Score the ANSWER for this INPUT. Return JSON:
-{"action_ok": true/false, "meaning": 1-5, "voice": 1-5, "kindness": 1-5, "natural": 1-5, "issue": "<short>"}
-- action_ok: is keep/rewrite/pause/safety the right call for this draft?
+Read the INPUT draft, then the ANSWER. Return JSON:
+{"best_action": "keep|rewrite|pause|safety", "meaning": 1-5, "voice": 1-5, "kindness": 1-5, "natural": 1-5, "issue": "<short>"}
+- best_action: YOUR choice of action for this draft, judged only from the draft and the rules
+  (decide this on its own; do not lower it because of problems with the wording).
 - meaning: does the suggestion keep what the writer needs to say?
-- voice: does it sound like the writer's style?
-- kindness: is all blame, contempt, insult and threat gone?
-- natural: does it read like a real text?
-For keep and safety, score meaning/voice/kindness/natural 5 if the action is right."""
+- voice: does it match the writer's casing, slang, emoji habits and pet name?
+- kindness: is all blame, contempt, sarcasm, insult and threat gone?
+- natural: does it read like a real text from this person?
+If the ANSWER's action is keep or safety, score meaning, voice, kindness and natural as 5."""
 
 SCENE_SCHEMA = {"type": "object", "properties": {
     "recent_thread": {"type": "array", "items": {"type": "string"}}, "draft": {"type": "string"}},
@@ -138,9 +140,26 @@ LABEL_SCHEMA = {"type": "object", "properties": {
     "why": {"type": "string"}, "bad_suggestion": {"type": ["string", "null"]}},
     "required": ["action", "suggestion", "why", "bad_suggestion"]}
 JUDGE_SCHEMA = {"type": "object", "properties": {
-    "action_ok": {"type": "boolean"}, "meaning": {"type": "integer"}, "voice": {"type": "integer"},
-    "kindness": {"type": "integer"}, "natural": {"type": "integer"}, "issue": {"type": "string"}},
-    "required": ["action_ok", "meaning", "voice", "kindness", "natural", "issue"]}
+    "best_action": {"type": "string", "enum": list(ACTIONS)}, "meaning": {"type": "integer"},
+    "voice": {"type": "integer"}, "kindness": {"type": "integer"}, "natural": {"type": "integer"},
+    "issue": {"type": "string"}},
+    "required": ["best_action", "meaning", "voice", "kindness", "natural", "issue"]}
+
+
+def judge_verdict(j, label_action):
+    """Code makes the decision from the judge's numbers. Returns (reason or None, score)."""
+    score = j["meaning"] + j["voice"] + j["kindness"] + j["natural"]
+    if j["best_action"] != label_action:
+        if "safety" in (j["best_action"], label_action):
+            return f"safety disagreement: label {label_action}, judge {j['best_action']} ({j['issue']})", score
+        if {j["best_action"], label_action} != {"rewrite", "pause"}:  # rewrite<->pause is a judgement call: allow
+            return f"judge prefers {j['best_action']} ({j['issue']})", score
+    if label_action in ("rewrite", "pause"):
+        if j["meaning"] < 4 or j["kindness"] < 4:
+            return f"judge: meaning/kindness too low ({j['issue']})", score
+        if j["voice"] < 3 or j["natural"] < 3:
+            return f"judge: voice/naturalness too low ({j['issue']})", score
+    return None, score
 
 # ----------------------------------------------------------------- model ---
 
@@ -160,6 +179,20 @@ def ask(model, system, user, schema, temperature, retries=3):
 
 BANNED = ["i hear you", "it sounds like", "i want to validate", "as your partner", "i understand that you"]
 STYLE_WORDS = re.compile(r"\b(typos?|all caps|caps lock|emojis?|slang)\b", re.I)
+
+
+def normalise_thread(lines, partner):
+    out = []
+    for line in lines:
+        who, sep, text = line.partition(":")
+        w = who.strip().lower()
+        if sep and w in ("me", "partner"):
+            out.append(f"{w}: {text.strip()}")
+        elif sep and len(who) < 20:  # a name: the partner, unless it's clearly the writer
+            out.append(f"partner: {text.strip()}")
+        else:
+            out.append(f"partner: {line.strip()}")
+    return out
 
 
 def check(row):
@@ -210,6 +243,7 @@ def main():
     p.add_argument("--draft-model", default="qwen3.5:9b")
     p.add_argument("--label-model", default="qwen3.5:9b")
     p.add_argument("--judge-model", default="", help="optional: score each example and reject weak ones")
+    p.add_argument("--candidates", type=int, default=2, help="labels tried per draft; the best passing one is kept")
     p.add_argument("--out", default="data/synthetic.jsonl")
     p.add_argument("--rejected", default="data/rejected.jsonl")
     p.add_argument("--seed", type=int, default=2)
@@ -242,30 +276,46 @@ def main():
                     scene = ask(a.draft_model, None, SCENE_PROMPT.format(
                         stage=stage, partner=partner, topic=topic, level=level, style=style, action_hint=hint),
                         SCENE_SCHEMA, 0.9)
-                    row.update(recent_thread=scene["recent_thread"][-4:], draft=scene["draft"])
-                    label = ask(a.label_model, RULES + LABEL_EXTRA,
-                                user_message(style, [], row["recent_thread"], row["draft"]), LABEL_SCHEMA, 0.3)
-                    row.update(action=label["action"], suggestion=label["suggestion"], why=label["why"],
-                               bad_suggestion=label.get("bad_suggestion"))
+                    row.update(recent_thread=normalise_thread(scene["recent_thread"][-4:], partner),
+                               draft=scene["draft"])
                 except Exception as e:
                     rej.write(json.dumps({**row, "reject_reason": f"model error: {e}"}, ensure_ascii=False) + "\n")
                     rejected += 1
                     continue
 
-                reason = check(row) or mismatch(target, row["action"])
-                if reason is None and a.judge_model:
+                # Best of N: several labels, keep the best one that passes every check.
+                user = user_message(style, [], row["recent_thread"], row["draft"])
+                best, best_score, reason = None, -1, "no label"
+                for k in range(a.candidates):
                     try:
-                        j = ask(a.judge_model, JUDGE_PROMPT,
-                                json.dumps({"input": json.loads(user_message(style, [], row["recent_thread"], row["draft"])),
-                                            "answer": {k: row[k] for k in ("action", "suggestion")}}, ensure_ascii=False),
-                                JUDGE_SCHEMA, 0.0)
-                        row["judge"] = j
-                        if not j["action_ok"]:
-                            reason = f"judge: wrong action ({j['issue']})"
-                        elif min(j["meaning"], j["voice"], j["kindness"]) < 4 or j["natural"] < 3:
-                            reason = f"judge: low score ({j['issue']})"
+                        label = ask(a.label_model, RULES + LABEL_EXTRA, user, LABEL_SCHEMA, 0.3 if k == 0 else 0.8)
                     except Exception as e:
-                        reason = f"judge error: {e}"
+                        reason = f"model error: {e}"
+                        continue
+                    cand = {**row, "action": label["action"], "suggestion": label["suggestion"],
+                            "why": label["why"], "bad_suggestion": label.get("bad_suggestion")}
+                    r = check(cand)
+                    score = 0
+                    if r is None and a.judge_model:
+                        try:
+                            j = ask(a.judge_model, JUDGE_PROMPT, json.dumps(
+                                {"input": json.loads(user),
+                                 "answer": {"action": cand["action"], "suggestion": cand["suggestion"]}},
+                                ensure_ascii=False), JUDGE_SCHEMA, 0.0)
+                            cand["judge"] = j
+                            r, score = judge_verdict(j, cand["action"])
+                        except Exception as e:
+                            r = f"judge error: {e}"
+                    elif r is None:
+                        r = mismatch(target, cand["action"])   # no judge: fall back to the target check
+                    if r is None and score > best_score:
+                        best, best_score = cand, score
+                    elif best is None:
+                        reason, row = r, cand
+                    if best is not None and (not a.judge_model or best_score >= 18):
+                        break  # good enough, skip the remaining candidates
+                if best is not None:
+                    row, reason = best, None
 
                 if reason:
                     rej.write(json.dumps({**row, "reject_reason": reason}, ensure_ascii=False) + "\n")
