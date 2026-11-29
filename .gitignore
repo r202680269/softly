@@ -13,3 +13,7 @@ venv/
 # data: keep the eval set, never commit generated or real user data
 data/*.jsonl
 !data/eval_set_v1.jsonl
+
+# training outputs (models are large)
+outputs/
+*.gguf

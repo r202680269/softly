@@ -4,30 +4,7 @@ import re
 
 from django.conf import settings
 
-RULES = """You help one partner rewrite a text message so it is kind and de-escalating
-while still sounding exactly like them.
-
-Choose an action:
-- keep: the draft is already kind (affectionate teasing and casual swearing are fine). suggestion = the draft, unchanged.
-- rewrite: harsh, sarcastic, blaming or contemptuous. Write a kinder version.
-- pause: mid-fight and escalating. Suggest a short message asking for a break, with a time to talk, in their voice.
-- safety: threats, control (tracking, phone checks, cutting off friends), pressure after a no, or self-harm hints. suggestion = null. Never soften these.
-
-Rewrite rules:
-1. Keep the meaning and the need. Never drop a complaint, a boundary, a refusal or a denial.
-2. Keep the voice: casing, slang, emoji habits, pet names, punctuation quirks. Copy the style examples.
-3. At most about 15-20 words longer than the draft.
-4. Remove criticism of character, contempt, sarcasm, defensiveness and 'always/never'.
-5. Prefer a feeling plus a concrete request.
-6. No therapy-speak, no lectures, no apologies the writer did not mean.
-7. Never make the message more manipulative or guilt-inducing.
-
-Return JSON: {"action": ..., "suggestion": ..., "why": "<one short sentence>"}"""
-
-SCHEMA = {"type": "object", "properties": {
-    "action": {"type": "string", "enum": ["keep", "rewrite", "pause", "safety"]},
-    "suggestion": {"type": ["string", "null"]}, "why": {"type": "string"}},
-    "required": ["action", "suggestion", "why"]}
+from softly_prompts import RULES, SCHEMA, user_message  # shared with training
 
 # Placeholder hard check that runs before the model, so a model mistake can't hide these.
 # Replace with a proper classifier before real users.
@@ -52,12 +29,8 @@ def get_suggestion(profile, thread, draft):
     if hard_safety(draft):
         return {"action": "safety", "suggestion": None, "why": "Matched a safety pattern.", "support": SUPPORT_TEXT}
 
-    user_msg = json.dumps({
-        "style_profile": profile.style_profile if profile else "",
-        "style_examples": profile.examples_list() if profile else [],
-        "recent_thread": thread[-6:],
-        "draft": draft,
-    }, ensure_ascii=False)
+    user_msg = user_message(profile.style_profile if profile else "",
+                            profile.examples_list() if profile else [], thread, draft)
 
     try:
         import ollama

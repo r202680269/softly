@@ -92,6 +92,14 @@ If Ollama isn't running, messages are sent without suggestions, so the chat neve
 - Set `DEBUG = False`, a real `SECRET_KEY`, `ALLOWED_HOSTS`, and HTTPS.
 - Get both partners' consent before logging their messages for training.
 
+## Training and expert review
+
+- **Review** (`/review/`): a page for a professional to compare candidate suggestions (shuffled, model names hidden), pick the best or write a better one, and correct the action. Choices export as DPO pairs.
+  Create a login with `docker compose exec web python manage.py create_reviewer <name>`.
+- **Training scripts** in `tools/`: `prepare_data.py`, `train_sft.py`, `make_candidates.py`, `train_dpo.py`, `evaluate.py`.
+- Step-by-step guide: [`tools/TRAINING.md`](tools/TRAINING.md).
+- The prompt shared by the app and training lives in `softly_prompts.py`.
+
 ## Tools
 
 `tools/generate_data.py` makes synthetic training data with your local Ollama models, in the same format the viewer reads:

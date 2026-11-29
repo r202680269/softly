@@ -43,6 +43,7 @@ INSTALLED_APPS = [
     "channels",
     "viewer",
     "chat",
+    "review",
 ]
 
 MIDDLEWARE = [
@@ -68,6 +69,7 @@ TEMPLATES = [
                 "django.template.context_processors.request",
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
+                "review.context.reviewer_flag",
             ],
         },
     },

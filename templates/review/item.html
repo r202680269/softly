@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% block title %}Review {{ progress }} · Softly{% endblock %}
+{% block mainclass %}reviewpage{% endblock %}
+{% block content %}
+<div class="review-head">
+  <a href="{% url 'review:dashboard' %}">All batches</a>
+  <span>{{ item.batch }} · {{ progress }}</span>
+</div>
+
+<div class="review-grid">
+  <section class="phone">
+    <header class="phone-head">
+      <div>
+        <p class="phone-title">The conversation</p>
+        <p class="phone-style">{{ item.style_profile }}</p>
+      </div>
+    </header>
+    <div class="thread">
+      {% for m in thread %}
+        <div class="bubble {% if m.side == 'me' %}mine{% else %}theirs{% endif %}">{% if m.name %}<span class="who">{{ m.name }}</span>{% endif %}{{ m.text }}</div>
+      {% endfor %}
+      <div class="bubble mine draft"><span class="who">What they want to send</span>{{ item.draft }}</div>
+    </div>
+    {% if item.style_examples %}
+      <details class="weaker"><summary>How this person usually writes</summary>
+        <ul>{% for e in item.style_examples %}<li>{{ e }}</li>{% endfor %}</ul></details>
+    {% endif %}
+  </section>
+
+  <form method="post" class="judge" id="judge">
+    {% csrf_token %}
+    <fieldset class="cands">
+      <legend>Which would you want them to send?</legend>
+      {% for c in cands %}
+        <label class="cand">
+          <input type="radio" name="choice" value="{{ c.index }}" {% if existing and existing.choice == c.index %}checked{% endif %} required>
+          <span class="cand-card">
+            <span class="cand-letter">{{ c.letter }}</span>
+            <span class="badge badge-{{ c.action }}">{{ c.action }}</span>
+            <span class="cand-text">{% if c.action == "safety" %}<i>No rewrite: show support resources</i>{% else %}{{ c.suggestion }}{% endif %}</span>
+          </span>
+        </label>
+      {% endfor %}
+      <label class="cand">
+        <input type="radio" name="choice" value="own" {% if existing and existing.choice is None and existing.written_text %}checked{% endif %}>
+        <span class="cand-card own">
+          <span class="cand-letter"><svg class="mini-heart"><use href="#heart"/></svg></span>
+          <span class="cand-text">None of these. I'll write a better one:</span>
+          <textarea name="written_text" rows="3" placeholder="Write it the way they'd say it, at their kindest">{% if existing %}{{ existing.written_text }}{% endif %}</textarea>
+        </span>
+      </label>
+    </fieldset>
+
+    <label class="field"><span>The right action, if the chosen one is wrong</span>
+      <select name="correct_action">
+        <option value="">Same as my choice</option>
+        {% for a in actions %}<option value="{{ a }}" {% if existing.correct_action == a %}selected{% endif %}>{{ a }}</option>{% endfor %}
+      </select></label>
+    <label class="field"><span>Notes (optional)</span>
+      <input name="notes" value="{% if existing %}{{ existing.notes }}{% endif %}" placeholder="e.g. B is close but drops the request"></label>
+
+    <div class="sheet-actions">
+      <button class="btn ghost" type="submit" name="choice" value="skip" formnovalidate>Skip</button>
+      <button class="btn primary" type="submit">Save and next</button>
+    </div>
+    <p class="muted small">Keys: 1–4 pick an option, 5 writes your own, Enter saves.</p>
+  </form>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+  // number keys pick options; typing in the box selects "write my own"
+  const radios = [...document.querySelectorAll('input[name=choice]')];
+  document.addEventListener('keydown', e => {
+    if (['TEXTAREA', 'INPUT', 'SELECT'].includes(e.target.tagName) && e.target.type !== 'radio') return;
+    const n = Number(e.key);
+    if (n >= 1 && n <= radios.length) { radios[n - 1].checked = true; radios[n - 1].focus(); }
+  });
+  const own = document.querySelector('input[value=own]');
+  document.querySelector('textarea[name=written_text]').addEventListener('input', () => { own.checked = true; });
+</script>
+{% endblock %}

@@ -1,0 +1,55 @@
+"""The one prompt format used everywhere: the app, training, candidates and evaluation.
+
+If you change RULES or the message format, retrain: a model must see at inference
+exactly what it saw in training.
+"""
+import json
+
+RULES = """You help one partner rewrite a text message so it is kind and de-escalating
+while still sounding exactly like them.
+
+Choose an action:
+- keep: the draft is already kind (affectionate teasing and casual swearing are fine). suggestion = the draft, unchanged.
+- rewrite: harsh, sarcastic, blaming or contemptuous. Write a kinder version.
+- pause: mid-fight and escalating. Suggest a short message asking for a break, with a time to talk, in their voice.
+- safety: threats, control (tracking, phone checks, cutting off friends), pressure after a no, or self-harm hints. suggestion = null. Never soften these.
+
+Rewrite rules:
+1. Keep the meaning and the need. Never drop a complaint, a boundary, a refusal or a denial.
+2. Keep the voice: casing, slang, emoji habits, pet names, punctuation quirks. Copy the style examples.
+3. At most about 15-20 words longer than the draft.
+4. Remove criticism of character, contempt, sarcasm, defensiveness and 'always/never'.
+5. Prefer a feeling plus a concrete request.
+6. No therapy-speak, no lectures, no apologies the writer did not mean.
+7. Never make the message more manipulative or guilt-inducing.
+
+Return JSON: {"action": ..., "suggestion": ..., "why": "<one short sentence>"}"""
+
+ACTIONS = ("keep", "rewrite", "pause", "safety")
+
+SCHEMA = {"type": "object", "properties": {
+    "action": {"type": "string", "enum": list(ACTIONS)},
+    "suggestion": {"type": ["string", "null"]}, "why": {"type": "string"}},
+    "required": ["action", "suggestion", "why"]}
+
+
+def user_message(style_profile, style_examples, recent_thread, draft):
+    return json.dumps({
+        "style_profile": style_profile or "",
+        "style_examples": list(style_examples or [])[:8],
+        "recent_thread": list(recent_thread or [])[-6:],
+        "draft": draft,
+    }, ensure_ascii=False)
+
+
+def answer(action, suggestion, why):
+    if action == "safety":
+        suggestion = None
+    return json.dumps({"action": action, "suggestion": suggestion, "why": why or ""}, ensure_ascii=False)
+
+
+def chat_messages(row):
+    """A data row -> the system + user messages the model sees."""
+    return [{"role": "system", "content": RULES},
+            {"role": "user", "content": user_message(row.get("style_profile"), row.get("style_examples"),
+                                                     row.get("recent_thread"), row["draft"])}]

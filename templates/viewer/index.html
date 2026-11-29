@@ -90,6 +90,12 @@
       </div>
     {% endif %}
 
+    {% if selected.expected_action %}
+      <div class="care-card reference">
+        <p class="care-title">Reference answer · {{ selected.expected_action }}{% if selected.expected_action != selected.action %} <span class="badge badge-safety">model chose {{ selected.action }}</span>{% endif %}</p>
+        <p>{% if selected.expected_suggestion %}{{ selected.expected_suggestion }}{% else %}<i>No rewrite (safety)</i>{% endif %}</p>
+      </div>
+    {% endif %}
     {% if selected.bad_suggestion %}
       <details class="weaker">
         <summary>Weaker version (used as “rejected” for DPO)</summary>

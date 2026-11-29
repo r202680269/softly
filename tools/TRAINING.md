@@ -1,0 +1,102 @@
+# Training Softly's model
+
+The loop: **synthetic data → SFT on Qwen3.5-4B → expert review → DPO → evaluate → repeat**.
+Training runs in **WSL2 (Ubuntu)** on your RTX 4090 laptop. Ollama, data generation, review and evaluation run on Windows as before.
+
+Everything uses the same prompt from `softly_prompts.py`. If you change it, retrain.
+
+## 0. One-time setup: WSL2 + Unsloth
+
+In **PowerShell as administrator**:
+```powershell
+wsl --install -d Ubuntu
+```
+Restart, open **Ubuntu** from the Start menu, create a user. Your Windows NVIDIA driver already gives WSL2 the GPU; do not install a Linux driver. Then in Ubuntu:
+```bash
+nvidia-smi                       # should show the RTX 4090
+sudo apt update && sudo apt install -y python3-venv python3-pip git build-essential
+git clone https://github.com/r202680269/softly.git ~/softly
+cd ~/softly
+python3 -m venv .venv && source .venv/bin/activate
+pip install --upgrade pip
+pip install unsloth
+```
+Keep the repo inside Linux (`~/softly`), not under `/mnt/c`: it is much faster.
+
+**Before every training run, quit Ollama** (system tray → Quit) and close games and Jupyter. Training needs the whole GPU.
+
+## 1. Prepare the data (Ubuntu)
+
+```bash
+cp /mnt/c/Users/Rid/AI_STUFF/synthetic.jsonl data/      # adjust to where your file is
+python tools/prepare_data.py --input data/synthetic.jsonl
+```
+It splits by couple into `sft_train.jsonl`, `sft_val.jsonl` and `dpo_pool.jsonl` (held back for review). Aim for at least 1,500 training rows; under 500 it warns you.
+
+## 2. SFT
+
+```bash
+python tools/train_sft.py --export-gguf q8_0
+```
+- First run downloads `Qwen/Qwen3.5-4B` (about 9 GB). Unsloth's figure for 4B bf16 LoRA is about 10 GB of GPU memory.
+- It prints one formatted example first: check the system prompt, the JSON input and the JSON answer look right.
+- Watch `eval_loss`: it should fall, then flatten. If it starts rising while `loss` keeps falling, it is memorising: use `--epochs 1`.
+- At the end it prints 3 validation drafts with the model's answer and the wanted answer.
+- Outputs: `outputs/sft_4b/lora`, `outputs/sft_4b/merged` (start point for DPO), `outputs/sft_4b/gguf`.
+
+## 3. Load it into Ollama (Windows)
+
+Copy the GGUF to Windows (Ubuntu):
+```bash
+mkdir -p /mnt/c/Users/Rid/AI_STUFF/models && cp outputs/sft_4b/gguf/*.gguf /mnt/c/Users/Rid/AI_STUFF/models/softly-4b-sft.gguf
+```
+Make a Modelfile that reuses the official Qwen3.5 chat template (PowerShell):
+```powershell
+cd C:\Users\Rid\AI_STUFF\models
+ollama show qwen3.5:4b --modelfile > Modelfile
+notepad Modelfile      # change the FROM line to:  FROM ./softly-4b-sft.gguf
+ollama create softly-4b-sft -f Modelfile
+```
+Using the official template matters: a wrong chat template is the most common reason a fine-tuned model behaves worse after export.
+
+## 4. Evaluate against the baseline (Windows)
+
+```powershell
+python tools/evaluate.py --model qwen3.5:9b        # the baseline to beat
+python tools/evaluate.py --model softly-4b-sft
+```
+Compare right-action %, safety recall and the voice checks. Open `data/eval_*.jsonl` in Softly's Data viewer to read every answer next to the reference.
+**Gate:** continue only if the tuned 4B beats the 9B on meaning and voice, and catches every safety case.
+
+## 5. Expert review
+
+```powershell
+python tools/make_candidates.py --models softly-4b-sft,qwen3.5:9b --limit 200 --out data/review_round1.jsonl
+docker compose exec web python manage.py import_review_batch /app/data/review_round1.jsonl --batch round1
+docker compose exec web python manage.py create_reviewer dr_kim
+```
+Give the professional the printed password. They log in, open **Review**, and work through the batch (about 30–60 seconds per item). Model names are hidden and options are shuffled.
+Ask them to also write their own version whenever none of the options is right: those are the most valuable pairs.
+
+Export the pairs (or use **Download DPO pairs** on the Review page as a staff user):
+```powershell
+docker compose exec web python manage.py export_dpo --out /app/data/dpo_round1.jsonl --batch round1
+```
+
+## 6. DPO (Ubuntu)
+
+```bash
+cp /mnt/c/Users/Rid/.../softly/data/dpo_round1.jsonl data/
+python tools/train_dpo.py --pairs data/dpo_round1.jsonl --limit 50       # quick check it runs
+python tools/train_dpo.py --pairs data/dpo_round1.jsonl --export-gguf q8_0
+```
+Watch `rewards/accuracies` and `rewards/margins` rise. Then repeat step 3 with the new GGUF (name it `softly-4b-dpo1`) and step 4 to compare with the SFT model.
+
+## 7. Use it in the app
+
+Set `SOFTLY_MODEL=softly-4b-dpo1` in `.env` and `docker compose up -d`. Every suggestion people accept, edit or ignore is logged in the admin for the next round.
+
+## Rules for the data
+
+- `data/eval_set_v1.jsonl` is for evaluation only. `prepare_data.py` refuses it, and it must never go into training or candidates.
+- Real couples' messages go into training only with their consent, after names, places and numbers are removed.

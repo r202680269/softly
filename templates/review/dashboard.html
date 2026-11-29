@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Review · Softly{% endblock %}
+{% block content %}
+<section class="panel wide">
+  <h1>Review suggestions</h1>
+  <p class="lede">For each message, pick the suggestion a caring, skilled communicator would send, or write a better one. Your choices teach the model.</p>
+
+  {% if batches %}
+  <table class="batches">
+    <thead><tr><th scope="col">Batch</th><th scope="col">Your progress</th><th scope="col"></th></tr></thead>
+    <tbody>
+    {% for b in batches %}
+      <tr>
+        <td><b>{{ b.batch }}</b><br><span class="muted">{{ b.total }} messages</span></td>
+        <td><div class="bar" role="progressbar" aria-valuenow="{{ b.pct }}" aria-valuemin="0" aria-valuemax="100"><span style="width: {{ b.pct }}%"></span></div>
+            <span class="muted">{{ b.mine }} of {{ b.total }} done</span></td>
+        <td class="right">
+          {% if b.mine < b.total %}<a class="btn primary" href="{% url 'review:next' b.batch %}">{% if b.mine %}Continue{% else %}Start{% endif %}</a>
+          {% else %}<span class="muted">Finished</span>{% endif %}
+          {% if user.is_staff %}<a class="btn ghost" href="{% url 'review:export' %}?batch={{ b.batch }}">Download DPO pairs</a>{% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% if pairs is not None %}<p class="muted">{{ pairs }} preference pairs so far, across all batches.</p>{% endif %}
+  {% else %}
+    <p>No batches yet. Make candidates with <code>tools/make_candidates.py</code>, then load them with
+    <code>python manage.py import_review_batch data/review_round1.jsonl --batch round1</code>.</p>
+  {% endif %}
+
+  <details class="guide">
+    <summary>How to judge</summary>
+    <ul>
+      <li><b>Best choice:</b> keeps what the person needs to say, sounds like them, and would calm the moment.</li>
+      <li><b>Write your own</b> when every option misses: changes the meaning, sounds unlike them, preachy, or still hurtful.</li>
+      <li><b>Correct the action</b> if the model should have left the message alone (keep), suggested a break (pause), or stopped for safety.</li>
+      <li>Model names are hidden and options are shuffled, so judge the words only.</li>
+    </ul>
+  </details>
+</section>
+{% endblock %}

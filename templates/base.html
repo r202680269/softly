@@ -26,10 +26,11 @@
       <span class="brand-word">Softly</span>
     </a>
     <nav class="topnav">
-      {% if user.is_authenticated %}
+      {% if in_couple %}
         <a href="{% url 'chat:home' %}" {% if request.resolver_match.app_name == 'chat' and request.resolver_match.url_name != 'profile' %}aria-current="page"{% endif %}>Chat</a>
         <a href="{% url 'chat:profile' %}" {% if request.resolver_match.url_name == 'profile' %}aria-current="page"{% endif %}>Your style</a>
       {% endif %}
+      {% if is_reviewer %}<a href="{% url 'review:dashboard' %}" {% if request.resolver_match.app_name == 'review' %}aria-current="page"{% endif %}>Review</a>{% endif %}
       <a href="{% url 'viewer:index' %}" {% if request.resolver_match.app_name == 'viewer' %}aria-current="page"{% endif %}>Data viewer</a>
       {% if user.is_authenticated %}
         <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="linkish" type="submit">Log out</button></form>

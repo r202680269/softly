@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="panel">
+  <svg class="login-heart" aria-hidden="true"><use href="#heart"/></svg>
+  <h1>Batch {{ batch }} is done</h1>
+  <p class="lede">Thank you. Every choice you made becomes training signal.</p>
+  <a class="btn primary" href="{% url 'review:dashboard' %}">Back to all batches</a>
+</section>
+{% endblock %}

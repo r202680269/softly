@@ -28,6 +28,9 @@ def _name(user):
 def home(request):
     couple = request.user.couples.first()
     if couple is None:
+        from review.views import is_reviewer
+        if is_reviewer(request.user):
+            return redirect("review:dashboard")
         return render(request, "chat/no_couple.html")
     return redirect("chat:room", couple_id=couple.pk)
 
