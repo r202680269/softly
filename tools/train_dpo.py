@@ -52,10 +52,11 @@ def main():
                      max_length=a.max_seq, max_prompt_length=a.max_seq - 400,
                      warmup_ratio=0.1, lr_scheduler_type="linear", optim="adamw_8bit",
                      logging_steps=5, save_strategy="no", output_dir=a.out, report_to="none", seed=3407)
+    text_tok = getattr(tokenizer, "tokenizer", tokenizer)  # Qwen3.5 loads a text+image processor
     try:
-        trainer = DPOTrainer(model=model, ref_model=None, args=args, train_dataset=ds, processing_class=tokenizer)
+        trainer = DPOTrainer(model=model, ref_model=None, args=args, train_dataset=ds, processing_class=text_tok)
     except TypeError:  # older TRL
-        trainer = DPOTrainer(model=model, ref_model=None, args=args, train_dataset=ds, tokenizer=tokenizer)
+        trainer = DPOTrainer(model=model, ref_model=None, args=args, train_dataset=ds, tokenizer=text_tok)
     trainer.train()
     # Watch rewards/margins and rewards/accuracies in the log: both should rise.
 
