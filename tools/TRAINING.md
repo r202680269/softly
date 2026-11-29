@@ -25,7 +25,15 @@ Keep the repo inside Linux (`~/softly`), not under `/mnt/c`: it is much faster.
 
 **Before every training run, quit Ollama** (system tray → Quit) and close games and Jupyter. Training needs the whole GPU.
 
-## 1. Prepare the data (Ubuntu)
+## 1. Generate the data (Windows)
+
+```powershell
+python tools/generate_data.py --couples 750 --judge-model qwen3.5:9b --out data/synthetic.jsonl
+```
+The judge scores every example and rejects weak ones; slower, but the training data is much cleaner.
+Check the rejection % it prints after ~20 couples, and read a few rows in the Data viewer before letting it run overnight.
+
+## 1b. Prepare the data (Ubuntu)
 
 ```bash
 cp /mnt/c/Users/Rid/AI_STUFF/synthetic.jsonl data/      # adjust to where your file is

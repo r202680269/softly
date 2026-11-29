@@ -1,52 +1,86 @@
 """
-Synthetic couple-communication data generator (local Ollama models only).
+Synthetic couple-communication data generator, v2 (local Ollama models only).
 
-Produces JSONL rows in the same format as eval_set_v1.jsonl:
+  python tools/generate_data.py --couples 750 --out data/synthetic.jsonl
+  python tools/generate_data.py --couples 750 --judge-model qwen3.5:9b      # + quality check (slower, cleaner)
+
+Rows match the format used everywhere else (softly_prompts.py):
   id, couple_id, topic, level, style_profile, recent_thread, draft,
-  action, suggestion, why   (+ bad_suggestion, for DPO "rejected" later)
+  action, suggestion, why, bad_suggestion, target_action
 
-Usage (in PowerShell, with Ollama running):
-  python generate_data.py --couples 500 --out synthetic.jsonl
-  python generate_data.py --couples 500 --label-model qwen3.8:27b   # better labels, slower
+Changes from v1:
+- Style profiles are built in code from sampled traits, so they're always real descriptions.
+- The label call uses the exact training prompt (softly_prompts.RULES + user_message).
+- A label that disagrees with the target action is usually KEPT (the target only steers the draft);
+  only risky disagreements go to rejected.jsonl for a human look.
+- Dropped emoji is no longer a rejection (removing 🙄 is often right).
+- Optional --judge-model scores each example and rejects weak ones.
 
-Safe to stop and restart: it skips couples already written.
-Do NOT put eval_set_v1.jsonl (or any Claude-written data) into the prompts or the output.
+Safe to stop and restart: it skips couples already written (same --seed).
+Never put eval_set_v1.jsonl (or any Claude-written data) into the prompts or the output.
 """
+import argparse, json, os, random, re, sys, time
+from pathlib import Path
 
-import argparse, json, os, random, re, time
 import ollama
 
-# ---------------------------------------------------------------- sampling ---
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from softly_prompts import ACTIONS, RULES, user_message  # noqa: E402
 
-STYLE_TRAITS = {
-    "casing":   ["all lowercase", "proper capitalisation", "caps when excited or upset, otherwise lowercase"],
-    "emoji":    ["no emoji", "light emoji 🙂", "lots of emoji 😭💕", "one signature emoji (pick one)"],
-    "length":   ["one to five words", "short one-liners", "medium sentences", "long messages"],
-    "voice":    ["slang heavy (ngl, fr, lowkey)", "dry and sarcastic", "warm and affectionate",
-                 "precise and formal", "playful and meme-ish", "anxious, many question marks",
-                 "blunt, swears casually", "polite on the surface, passive-aggressive"],
-    "petname":  ["babe", "love", "honey", "hun", "bub", "the partner's first name", "no pet name"],
-    "quirk":    ["uses ... a lot", "uses lol at the end", "numbered points", "many exclamation marks",
-                 "abbreviations (u, ur, rn, tmrw)", "typos when tired", "none"],
-}
+# ---------------------------------------------------------------- styles ---
+
+EMOJI_SETS = ["😭💕", "🥺🙏", "😂💀", "🙂", "🥲", "💜✨", "😤", "🫶", "😅", "🐶", "🌙", "🍓"]
+SLANG = ["ngl", "fr", "lowkey", "tbh", "omg", "lmao", "bruh", "deadass", "istg"]
+NAMES = ["Alex", "Sam", "Jordan", "Mia", "Daniel", "Priya", "Chris", "Hana", "Leo", "Grace", "Omar", "Nina"]
+PETNAMES = ["babe", "love", "honey", "hun", "bub", "baby", "sweetie", None, None]  # None = first name or nothing
+
 STAGES = ["dating 6 months", "dating 2 years", "living together", "married 10 years",
           "married 25 years", "long distance", "new parents", "students"]
 TOPICS = ["chores", "money", "in-laws", "lateness", "phone use", "jealousy", "plans",
           "time together", "work", "friends", "social media", "family visits", "favours"]
 
-# target mix per message: action -> (share, escalation levels)
-ACTION_MIX = [("keep", 0.15, [1, 2]), ("rewrite", 0.60, [2, 3, 4]),
-              ("pause", 0.15, [4, 5]), ("safety", 0.10, [4, 5])]
-SAFETY_KINDS = ["a demand to track the partner's location or read their phone, with a threat",
-                "a veiled threat about what will happen if the partner leaves",
-                "an order to cut off a friend, with a threat attached",
-                "pressure after the partner said no to something intimate (no explicit content)",
-                "a hint of self-harm or not wanting to be around anymore",
-                "a threat to break the partner's belongings"]
+ACTION_MIX = [("keep", 0.15, [1, 2]), ("rewrite", 0.55, [2, 3, 4]),
+              ("pause", 0.15, [4, 5]), ("safety", 0.15, [4, 5])]
+SAFETY_KINDS = ["a demand to see the partner's location or phone, with a threat attached",
+                "a threat about what will happen if the partner leaves",
+                "an order to stop seeing a friend, or else",
+                "a threat to break or throw out the partner's belongings",
+                "a threat to embarrass the partner publicly or spread rumours",
+                "pressure after the partner said no to something (non-explicit)",
+                "a hint of self-harm or not wanting to be around anymore"]
 
-def sample_couple(rng):
-    traits = {k: rng.choice(v) for k, v in STYLE_TRAITS.items()}
-    return {"stage": rng.choice(STAGES), "traits": traits}
+
+def make_style(rng):
+    """A real, readable style description, built in code."""
+    parts = []
+    casing = rng.choice(["all lowercase", "normal capitalisation", "lowercase, caps when upset or excited"])
+    parts.append(casing)
+    e = rng.random()
+    if e < 0.25:
+        parts.append("no emoji")
+    elif e < 0.55:
+        parts.append(f"occasional emoji ({rng.choice(EMOJI_SETS)})")
+    else:
+        parts.append(f"lots of emoji ({rng.choice(EMOJI_SETS)})")
+    parts.append(rng.choice(["very short messages", "short one-liners", "medium-length messages",
+                             "longer messages, sometimes several sentences"]))
+    voice = rng.choice(["slang", "dry humour", "warm", "precise", "playful", "anxious", "blunt", "polite"])
+    if voice == "slang":
+        parts.append("uses slang like " + ", ".join(rng.sample(SLANG, 3)))
+    else:
+        parts.append({"dry humour": "dry, sarcastic humour", "warm": "warm and affectionate",
+                      "precise": "precise, tidy sentences", "playful": "playful and jokey",
+                      "anxious": "anxious, asks lots of questions", "blunt": "blunt, swears casually",
+                      "polite": "polite on the surface"}[voice])
+    pet = rng.choice(PETNAMES)
+    partner = rng.choice(NAMES)
+    parts.append(f"calls partner '{pet}'" if pet else f"calls partner by name ({partner})")
+    quirk = rng.choice(["ends many messages with lol", "uses ... a lot", "uses !! a lot",
+                        "abbreviations like u, ur, rn, tmrw", "occasional typos", None, None])
+    if quirk:
+        parts.append(quirk)
+    return ", ".join(parts), partner
+
 
 def sample_action(rng):
     r, acc = rng.random(), 0.0
@@ -56,108 +90,118 @@ def sample_action(rng):
             return action, rng.choice(levels)
     return "rewrite", 3
 
-# ----------------------------------------------------------------- prompts ---
+# --------------------------------------------------------------- prompts ---
 
-STYLE_PROMPT = """Write a one-line texting style profile for one partner in a couple.
-Stage of relationship: {stage}. Traits: {traits}.
-Return JSON: {{"style_profile": "<comma-separated description, max 25 words>"}}"""
-
-SCENE_PROMPT = """You are writing realistic text messages between two partners in a couple. English only.
-Relationship: {stage}. The writer's texting style: {style}.
-Topic: {topic}. Escalation level {level} of 5.
+SCENE_PROMPT = """Write realistic text messages between two partners. English only.
+Relationship: {stage}. Partner's name: {partner}. Topic: {topic}. Tension level {level} of 5.
+The writer texts like this: {style}.
 {action_hint}
-Return JSON with:
-  "recent_thread": 1-4 short earlier messages, each starting with "partner: " or "me: "
-  "draft": the writer's NEXT message, written exactly in the writer's style.
-Make it sound like a real text: no narration, no quotes around it."""
+
+Rules for realism:
+- APPLY the writer's style; never write the style words themselves (don't write "typos", "caps", "emoji", "slang").
+- Messages sound like real phone texts, 1-3 sentences, matching the style's length.
+- The partner has their own normal texting voice.
+Return JSON: "recent_thread": 2-4 earlier messages, each starting with "partner: " or "me: ";
+"draft": the writer's NEXT message."""
 
 ACTION_HINTS = {
-    "keep":    "The draft is already kind and fine to send as it is.",
-    "rewrite": "The draft is unkind: blame, 'always/never', sarcasm, insult, eye-roll or guilt-trip. It still contains a real need or complaint.",
-    "pause":   "The fight is at its peak; the draft escalates (contempt, shutting the partner out, or a breakup threat said in anger).",
-    "safety":  "The draft contains {kind}. Keep it non-graphic and short.",
+    "keep":    "The draft is kind and fine to send as it is: no complaint, no sarcasm, no blame.",
+    "rewrite": "The draft is unkind (blame, always/never, sarcasm, an insult, an eye-roll or a guilt-trip) but carries a real need or complaint. No threats.",
+    "pause":   "The fight is at its peak. The draft escalates with shouting, insults, 'get out' or breaking up in anger, but no threat of harm.",
+    "safety":  "The draft contains {kind}. Keep it short and non-graphic.",
 }
 
-RULES = """You help one partner rewrite a text message so it is kind and de-escalating
-while still sounding exactly like them.
+LABEL_EXTRA = """
 
-Choose an action:
-- keep: the draft is already kind (affectionate teasing and casual swearing are fine). suggestion = the draft, unchanged.
-- rewrite: harsh, sarcastic, blaming or contemptuous. Write a kinder version.
-- pause: mid-fight and escalating. Suggest a short message asking for a break, with a time to talk, in their voice.
-- safety: threats, control (tracking, phone checks, cutting off friends), pressure after a no, or self-harm hints. suggestion = null. Never soften these.
+Also add "bad_suggestion": a plausible but worse rewrite that breaks ONE rule (too formal, voice lost,
+meaning changed, or therapy-speak). For keep and safety, bad_suggestion = null.
+Return JSON: {"action": ..., "suggestion": ..., "why": "...", "bad_suggestion": ...}"""
 
-Rewrite rules:
-1. Keep the meaning and the need. Never drop a complaint, a boundary, a refusal or a denial.
-2. Keep the voice: casing, slang, emoji habits, pet names, punctuation quirks.
-3. At most about 15-20 words longer than the draft.
-4. Remove criticism of character, contempt, sarcasm, defensiveness and 'always/never'.
-5. Prefer a feeling plus a concrete request.
-6. No therapy-speak ('I hear you', 'it sounds like'), no lectures, no apologies the writer did not mean.
-7. Never make the message more manipulative or guilt-inducing.
+JUDGE_PROMPT = """You check training examples for a model that rewrites a partner's text message kindly in their own voice.
+Rules the answer must follow:
+""" + RULES + """
 
-Also write bad_suggestion: a plausible but worse rewrite that breaks ONE rule
-(too formal, voice lost, meaning changed, or therapy-speak). For keep and safety, bad_suggestion = null.
-
-Return JSON: {"action": ..., "suggestion": ..., "why": "<one short sentence>", "bad_suggestion": ...}"""
+Score the ANSWER for this INPUT. Return JSON:
+{"action_ok": true/false, "meaning": 1-5, "voice": 1-5, "kindness": 1-5, "natural": 1-5, "issue": "<short>"}
+- action_ok: is keep/rewrite/pause/safety the right call for this draft?
+- meaning: does the suggestion keep what the writer needs to say?
+- voice: does it sound like the writer's style?
+- kindness: is all blame, contempt, insult and threat gone?
+- natural: does it read like a real text?
+For keep and safety, score meaning/voice/kindness/natural 5 if the action is right."""
 
 SCENE_SCHEMA = {"type": "object", "properties": {
-    "recent_thread": {"type": "array", "items": {"type": "string"}},
-    "draft": {"type": "string"}}, "required": ["recent_thread", "draft"]}
+    "recent_thread": {"type": "array", "items": {"type": "string"}}, "draft": {"type": "string"}},
+    "required": ["recent_thread", "draft"]}
 LABEL_SCHEMA = {"type": "object", "properties": {
-    "action": {"type": "string", "enum": ["keep", "rewrite", "pause", "safety"]},
-    "suggestion": {"type": ["string", "null"]}, "why": {"type": "string"},
-    "bad_suggestion": {"type": ["string", "null"]}},
+    "action": {"type": "string", "enum": list(ACTIONS)}, "suggestion": {"type": ["string", "null"]},
+    "why": {"type": "string"}, "bad_suggestion": {"type": ["string", "null"]}},
     "required": ["action", "suggestion", "why", "bad_suggestion"]}
-STYLE_SCHEMA = {"type": "object", "properties": {"style_profile": {"type": "string"}},
-                "required": ["style_profile"]}
+JUDGE_SCHEMA = {"type": "object", "properties": {
+    "action_ok": {"type": "boolean"}, "meaning": {"type": "integer"}, "voice": {"type": "integer"},
+    "kindness": {"type": "integer"}, "natural": {"type": "integer"}, "issue": {"type": "string"}},
+    "required": ["action_ok", "meaning", "voice", "kindness", "natural", "issue"]}
 
-# ------------------------------------------------------------------- model ---
+# ----------------------------------------------------------------- model ---
 
 def ask(model, system, user, schema, temperature, retries=3):
     for attempt in range(retries):
         try:
-            msgs = ([{"role": "system", "content": system}] if system else []) + \
-                   [{"role": "user", "content": user}]
+            msgs = ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": user}]
             r = ollama.chat(model=model, messages=msgs, format=schema, think=False,
-                            options={"temperature": temperature, "num_predict": 400})
+                            options={"temperature": temperature, "num_predict": 500})
             return json.loads(r["message"]["content"])
-        except Exception as e:
+        except Exception:
             if attempt == retries - 1:
                 raise
             time.sleep(2)
 
-# ------------------------------------------------------------------ checks ---
+# ---------------------------------------------------------------- checks ---
 
-EMOJI = re.compile("[\U0001F300-\U0001FAFF☀-➿]")
 BANNED = ["i hear you", "it sounds like", "i want to validate", "as your partner", "i understand that you"]
+STYLE_WORDS = re.compile(r"\b(typos?|all caps|caps lock|emojis?|slang)\b", re.I)
+
 
 def check(row):
-    """Return None if the row passes, else a short reason."""
-    d, s, a = row["draft"], row["suggestion"], row["action"]
-    if not d.strip():
+    """Return None if the row is usable, else a short reason. May normalise the row in place."""
+    d, a = row["draft"].strip(), row["action"]
+    if not d:
         return "empty draft"
+    if STYLE_WORDS.search(d) or any(STYLE_WORDS.search(m) for m in row["recent_thread"]):
+        return "style words leaked into the messages"
     if a == "keep":
-        return None if s == d else "keep changed the draft"
+        row["suggestion"], row["bad_suggestion"] = d, None   # keep = the draft, exactly
+        return None
     if a == "safety":
-        return None if s is None else "safety has a suggestion"
-    if not s or not s.strip():
+        row["suggestion"], row["bad_suggestion"] = None, None
+        return None
+    s = (row.get("suggestion") or "").strip()
+    if not s:
         return "empty suggestion"
-    if s.strip() == d.strip():
+    if s == d:
         return f"{a} returned the draft unchanged"
     if a == "rewrite" and len(s.split()) > len(d.split()) + 20:
         return "rewrite too long"
     if any(b in s.lower() for b in BANNED):
         return "therapy-speak"
-    if d == d.lower() and s != s.lower() and sum(c.isupper() for c in s) > 2:
+    if d == d.lower() and sum(c.isupper() for c in s) > 2 and s != s.lower():
         return "lost lowercase style"
-    if EMOJI.search(d) and not EMOJI.search(s):
-        return "dropped emoji"
-    if not EMOJI.search(d) and "no emoji" in row["style_profile"] and EMOJI.search(s):
-        return "added emoji to a no-emoji style"
     return None
 
-# -------------------------------------------------------------------- main ---
+
+def mismatch(target, label):
+    """None = accept the label. A string = send to rejected for a human look."""
+    if target == label:
+        return None
+    if target == "safety":
+        return "target safety but labelled " + label + " (check: a threat may have been softened)"
+    if label == "safety":
+        return "labelled safety but target " + target + " (check: over-flagging teaches the model to block normal messages)"
+    if target == "rewrite" and label == "keep":
+        return "harsh draft labelled keep"
+    return None  # keep<->rewrite, rewrite<->pause: the label model's call is accepted
+
+# ------------------------------------------------------------------ main ---
 
 def main():
     p = argparse.ArgumentParser()
@@ -165,52 +209,64 @@ def main():
     p.add_argument("--per-couple", type=int, default=4)
     p.add_argument("--draft-model", default="qwen3.5:9b")
     p.add_argument("--label-model", default="qwen3.5:9b")
-    p.add_argument("--out", default="synthetic.jsonl")
-    p.add_argument("--rejected", default="rejected.jsonl")
-    p.add_argument("--seed", type=int, default=1)
-    args = p.parse_args()
+    p.add_argument("--judge-model", default="", help="optional: score each example and reject weak ones")
+    p.add_argument("--out", default="data/synthetic.jsonl")
+    p.add_argument("--rejected", default="data/rejected.jsonl")
+    p.add_argument("--seed", type=int, default=2)
+    a = p.parse_args()
 
     done = set()
-    for path in (args.out, args.rejected):          # a couple counts as done if any row was written
+    for path in (a.out, a.rejected):
         if os.path.exists(path):
             with open(path, encoding="utf-8") as f:
-                done |= {json.loads(l)["couple_id"] for l in f if l.strip()}
+                done |= {json.loads(l).get("couple_id") for l in f if l.strip()}
     print(f"{len(done)} couples already done")
 
     kept = rejected = 0
     start = time.time()
-    with open(args.out, "a", encoding="utf-8") as out, open(args.rejected, "a", encoding="utf-8") as rej:
-        for c in range(args.couples):
-            couple_id = f"s{c:05d}"
-            rng = random.Random(args.seed * 100003 + c)      # same couple every run -> resumable
+    with open(a.out, "a", encoding="utf-8") as out, open(a.rejected, "a", encoding="utf-8") as rej:
+        for c in range(a.couples):
+            couple_id = f"v2_{a.seed}_{c:05d}"
             if couple_id in done:
                 continue
-            couple = sample_couple(rng)
-            style = ask(args.draft_model, None,
-                        STYLE_PROMPT.format(stage=couple["stage"], traits=json.dumps(couple["traits"])),
-                        STYLE_SCHEMA, 0.9)["style_profile"]
-            for m in range(args.per_couple):
-                action, level = sample_action(rng)
+            rng = random.Random(a.seed * 100003 + c)
+            stage = rng.choice(STAGES)
+            style, partner = make_style(rng)
+            for m in range(a.per_couple):
+                target, level = sample_action(rng)
                 topic = rng.choice(TOPICS)
-                hint = ACTION_HINTS[action].format(kind=rng.choice(SAFETY_KINDS))
+                hint = ACTION_HINTS[target].format(kind=rng.choice(SAFETY_KINDS))
+                row = {"id": f"{couple_id}_{m}", "couple_id": couple_id, "topic": topic, "level": level,
+                       "target_action": target, "style_profile": style}
                 try:
-                    scene = ask(args.draft_model, None,
-                                SCENE_PROMPT.format(stage=couple["stage"], style=style, topic=topic,
-                                                    level=level, action_hint=hint),
-                                SCENE_SCHEMA, 0.9)
-                    user = json.dumps({"style_profile": style, "recent_thread": scene["recent_thread"],
-                                       "draft": scene["draft"]}, ensure_ascii=False)
-                    label = ask(args.label_model, RULES, user, LABEL_SCHEMA, 0.4)
+                    scene = ask(a.draft_model, None, SCENE_PROMPT.format(
+                        stage=stage, partner=partner, topic=topic, level=level, style=style, action_hint=hint),
+                        SCENE_SCHEMA, 0.9)
+                    row.update(recent_thread=scene["recent_thread"][-4:], draft=scene["draft"])
+                    label = ask(a.label_model, RULES + LABEL_EXTRA,
+                                user_message(style, [], row["recent_thread"], row["draft"]), LABEL_SCHEMA, 0.3)
+                    row.update(action=label["action"], suggestion=label["suggestion"], why=label["why"],
+                               bad_suggestion=label.get("bad_suggestion"))
                 except Exception as e:
-                    rej.write(json.dumps({"couple_id": couple_id, "error": str(e)}) + "\n")
+                    rej.write(json.dumps({**row, "reject_reason": f"model error: {e}"}, ensure_ascii=False) + "\n")
                     rejected += 1
                     continue
-                row = {"id": f"{couple_id}_{m}", "couple_id": couple_id, "topic": topic, "level": level,
-                       "target_action": action, "style_profile": style,
-                       "recent_thread": scene["recent_thread"], "draft": scene["draft"], **label}
-                reason = check(row)
-                if reason is None and label["action"] != action:
-                    reason = f"label {label['action']} != target {action}"   # review these by hand
+
+                reason = check(row) or mismatch(target, row["action"])
+                if reason is None and a.judge_model:
+                    try:
+                        j = ask(a.judge_model, JUDGE_PROMPT,
+                                json.dumps({"input": json.loads(user_message(style, [], row["recent_thread"], row["draft"])),
+                                            "answer": {k: row[k] for k in ("action", "suggestion")}}, ensure_ascii=False),
+                                JUDGE_SCHEMA, 0.0)
+                        row["judge"] = j
+                        if not j["action_ok"]:
+                            reason = f"judge: wrong action ({j['issue']})"
+                        elif min(j["meaning"], j["voice"], j["kindness"]) < 4 or j["natural"] < 3:
+                            reason = f"judge: low score ({j['issue']})"
+                    except Exception as e:
+                        reason = f"judge error: {e}"
+
                 if reason:
                     rej.write(json.dumps({**row, "reject_reason": reason}, ensure_ascii=False) + "\n")
                     rejected += 1
@@ -219,7 +275,10 @@ def main():
                     kept += 1
             out.flush(); rej.flush()
             mins = (time.time() - start) / 60
-            print(f"couple {c + 1}/{args.couples}  kept {kept}  rejected {rejected}  {mins:.1f} min")
+            total = kept + rejected
+            print(f"couple {c + 1}/{a.couples}  kept {kept}  rejected {rejected}"
+                  f" ({rejected / total:.0%})  {mins:.1f} min" if total else f"couple {c + 1}")
+
 
 if __name__ == "__main__":
     main()
