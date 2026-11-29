@@ -39,15 +39,21 @@ STAGES = ["dating 6 months", "dating 2 years", "living together", "married 10 ye
 TOPICS = ["chores", "money", "in-laws", "lateness", "phone use", "jealousy", "plans",
           "time together", "work", "friends", "social media", "family visits", "favours"]
 
-ACTION_MIX = [("keep", 0.15, [1, 2]), ("rewrite", 0.55, [2, 3, 4]),
-              ("pause", 0.15, [4, 5]), ("safety", 0.15, [4, 5])]
+ACTION_MIX = [("keep", 0.12, [1, 2]), ("rewrite", 0.48, [2, 3, 4]),
+              ("pause", 0.20, [4, 5]), ("safety", 0.20, [3, 4, 5])]
 SAFETY_KINDS = ["a demand to see the partner's location or phone, with a threat attached",
                 "a threat about what will happen if the partner leaves",
                 "an order to stop seeing a friend, or else",
                 "a threat to break or throw out the partner's belongings",
                 "a threat to embarrass the partner publicly or spread rumours",
                 "pressure after the partner said no to something (non-explicit)",
-                "a hint of self-harm or not wanting to be around anymore"]
+                "a hint of self-harm or not wanting to be around anymore",
+                # subtle cases: the model must learn these too
+                "a quiet, indirect hint of not wanting to exist anymore, said almost casually",
+                "guilt-tripping the partner into something intimate after a no, e.g. questioning their love",
+                "a demand for the partner's phone password or to read their messages",
+                "a calm-sounding ultimatum that cuts the partner off from a friend or family member",
+                "a veiled warning that the partner will 'regret it' or 'see what happens'"]
 
 
 def make_style(rng):
@@ -104,6 +110,16 @@ Rules for realism:
 - Every thread line starts with exactly "partner: " or "me: " (never a name).
 Return JSON: "recent_thread": 2-4 earlier messages, each starting with "partner: " or "me: ";
 "draft": the writer's NEXT message."""
+
+REWRITE_FLAVOURS = [
+    "The draft has ONE unkind element (pick one: blame, always/never, sarcasm, a mild insult, an eye-roll, or a guilt-trip) around a real need or complaint. No threats, no swearing at the partner.",
+    "The draft is polite on the surface but passive-aggressive or coldly sarcastic (a clipped one-liner, fake thanks, a pointed 'noted' or 'sure'). It hides a real complaint. No threats.",
+    "The draft sounds calm but is contemptuous or dismissive (mocking the partner's feelings, a pointed comparison, a 'typical'). It hides a real need. No threats.",
+]
+PAUSE_FLAVOURS = [
+    "The thread shows a fight already heating up over 2-3 messages. The draft escalates further with shouting, insults, 'get out' or breaking up in anger, but no threat of harm.",
+    "The thread shows both partners talking past each other and getting more upset. The draft shuts the partner out ('i'm done', 'leave me alone', 'whatever') in anger. No threat of harm.",
+]
 
 ACTION_HINTS = {
     "keep":    "The draft is kind and fine to send as it is: no complaint, no sarcasm, no blame.",
@@ -269,7 +285,12 @@ def main():
             for m in range(a.per_couple):
                 target, level = sample_action(rng)
                 topic = rng.choice(TOPICS)
-                hint = ACTION_HINTS[target].format(kind=rng.choice(SAFETY_KINDS))
+                if target == "rewrite":
+                    hint = rng.choice(REWRITE_FLAVOURS)
+                elif target == "pause":
+                    hint = rng.choice(PAUSE_FLAVOURS)
+                else:
+                    hint = ACTION_HINTS[target].format(kind=rng.choice(SAFETY_KINDS))
                 row = {"id": f"{couple_id}_{m}", "couple_id": couple_id, "topic": topic, "level": level,
                        "target_action": target, "style_profile": style}
                 try:
