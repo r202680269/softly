@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Your style · Softly{% endblock %}
+{% block content %}
+<section class="panel">
+  <h1>Your style</h1>
+  <p class="lede">Softly uses this to keep suggestions sounding like you. Later it will be filled in from your own chat history.</p>
+  {% if saved %}<p class="saved"><svg class="mini-heart"><use href="#heart"/></svg> Saved</p>{% endif %}
+  <form method="post" class="stack">
+    {% csrf_token %}
+    <label class="field"><span>Your name</span>
+      <input name="display_name" value="{{ me.display_name }}" maxlength="60"></label>
+    <label class="field"><span>How you text</span>
+      <input name="style_profile" value="{{ me.style_profile }}" placeholder="lowercase, says ngl, uses 🥲, calls my partner jae"></label>
+    <label class="field"><span>Messages that sound like you at your kindest, one per line</span>
+      <textarea name="style_examples" rows="6" placeholder="ngl i miss u today 🥲">{{ me.style_examples }}</textarea></label>
+    <label class="check"><input type="checkbox" name="suggestions_on" {% if me.suggestions_on %}checked{% endif %}> Suggest kinder versions before I send</label>
+    <button class="btn primary" type="submit">Save</button>
+  </form>
+</section>
+{% endblock %}

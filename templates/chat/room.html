@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}{{ partner_name }} · Softly{% endblock %}
+{% block mainclass %}chatpage{% endblock %}
+{% block content %}
+<div class="phone chat-phone" id="chat"
+     data-messages="{% url 'chat:messages' couple.pk %}"
+     data-suggest="{% url 'chat:suggest' couple.pk %}"
+     data-send="{% url 'chat:send' couple.pk %}"
+     data-ws="/ws/c/{{ couple.pk }}/"
+     data-me="{{ user.pk }}" data-partner="{{ partner_id }}" data-partner-name="{{ partner_name }}">
+  <header class="phone-head">
+    <div>
+      <p class="phone-title">{{ partner_name }}</p>
+      <p class="presence" id="presence"><span class="presence-dot"></span><span id="presence-text">Connecting…</span></p>
+    </div>
+    <svg class="head-heart" aria-hidden="true"><use href="#heart"/></svg>
+  </header>
+
+  <div class="thread live" id="thread" aria-live="polite"></div>
+  <p class="hint">{% if me.suggestions_on %}Double-tap a message from {{ partner_name }} to send a heart. Softly checks your messages before they're sent.{% else %}Suggestions are off · <a href="{% url 'chat:profile' %}">turn on</a>{% endif %}</p>
+
+  <form class="composer" id="composer" autocomplete="off">
+    {% csrf_token %}
+    <label class="sr-only" for="draft">Message to {{ partner_name }}</label>
+    <textarea id="draft" rows="1" placeholder="Message {{ partner_name }}…"></textarea>
+    <button class="send" type="submit" aria-label="Send"><svg><use href="#heart"/></svg></button>
+  </form>
+
+  <div class="sheet" id="sheet" hidden>
+    <div class="sheet-card" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+      <p class="sheet-title" id="sheet-title"><svg class="mini-heart"><use href="#heart"/></svg> <span id="sheet-heading">A kinder way to say it</span></p>
+      <div class="compare">
+        <div><span class="who">Yours</span><p id="sheet-original"></p></div>
+        <div class="kinder"><span class="who">Softer</span><textarea id="sheet-suggestion" rows="3"></textarea></div>
+      </div>
+      <p class="why" id="sheet-why"></p>
+      <div class="sheet-actions">
+        <button type="button" class="btn ghost" id="btn-original">Send mine</button>
+        <button type="button" class="btn primary" id="btn-suggestion">Send softer version</button>
+      </div>
+      <button type="button" class="btn text" id="btn-cancel">Keep editing</button>
+    </div>
+  </div>
+
+  <div class="sheet" id="safety" hidden>
+    <div class="sheet-card safety" role="dialog" aria-modal="true" aria-labelledby="safety-title">
+      <p class="sheet-title" id="safety-title">Let's pause on this one</p>
+      <p id="safety-text"></p>
+      <div class="sheet-actions">
+        <button type="button" class="btn primary" id="btn-safety-edit">Edit my message</button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{% static 'js/chat.js' %}"></script>{% endblock %}

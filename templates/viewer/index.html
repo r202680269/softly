@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% block title %}Data viewer · Softly{% endblock %}
+{% block mainclass %}viewer{% endblock %}
+{% block content %}
+<aside class="list-pane">
+  <form class="filters" method="get">
+    <label class="field">
+      <span>File</span>
+      <select name="file" onchange="this.form.submit()">
+        {% for f in files %}<option value="{{ f }}" {% if f == file %}selected{% endif %}>{{ f }}</option>
+        {% empty %}<option>No .jsonl files in data/</option>{% endfor %}
+      </select>
+    </label>
+    <label class="field">
+      <span>Search drafts or topics</span>
+      <input type="search" name="q" value="{{ q }}" placeholder="dishes, money, late…">
+    </label>
+    <input type="hidden" name="action" value="{{ action }}">
+    <div class="chips" role="group" aria-label="Filter by action">
+      <a class="chip {% if not action %}is-on{% endif %}" href="?file={{ file }}&q={{ q|urlencode }}">All <b>{{ rows_total }}</b></a>
+      {% for a in actions %}
+        <a class="chip chip-{{ a }} {% if action == a %}is-on{% endif %}" href="?file={{ file }}&action={{ a }}&q={{ q|urlencode }}">{{ a }} <b>{% for k, v in counts.items %}{% if k == a %}{{ v }}{% endif %}{% endfor %}</b></a>
+      {% endfor %}
+    </div>
+  </form>
+
+  <ol class="rows">
+    {% for r in page %}
+      <li>
+        <a class="row {% if selected and r.id == selected.id %}is-selected{% endif %}"
+           href="?file={{ file }}&action={{ action }}&q={{ q|urlencode }}&page={{ page.number }}&row={{ r.id }}">
+          <span class="dot dot-{{ r.action }}" title="{{ r.action }}"></span>
+          <span class="row-text">{{ r.draft|truncatechars:70 }}</span>
+          <span class="row-meta">{{ r.topic|default:"" }}{% if r.level %} · level {{ r.level }}{% endif %}</span>
+        </a>
+      </li>
+    {% empty %}
+      <li class="empty">Nothing matches. Clear the search or pick another action.</li>
+    {% endfor %}
+  </ol>
+
+  {% if page.paginator.num_pages > 1 %}
+  <nav class="pager" aria-label="Pages">
+    {% if page.has_previous %}<a href="?file={{ file }}&action={{ action }}&q={{ q|urlencode }}&page={{ page.previous_page_number }}">Previous</a>{% endif %}
+    <span>Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
+    {% if page.has_next %}<a href="?file={{ file }}&action={{ action }}&q={{ q|urlencode }}&page={{ page.next_page_number }}">Next</a>{% endif %}
+  </nav>
+  {% endif %}
+</aside>
+
+<section class="phone-pane">
+  {% if selected %}
+  <div class="phone">
+    <header class="phone-head">
+      <div>
+        <p class="phone-title">{{ selected.couple_id|default:"Couple" }} · {{ selected.topic|default:"conversation" }}</p>
+        <p class="phone-style">{{ selected.style_profile }}</p>
+      </div>
+      <span class="badge badge-{{ selected.action }}">{{ selected.action }}</span>
+    </header>
+
+    <div class="thread">
+      {% for m in selected.thread %}
+        <div class="bubble {% if m.side == 'me' %}mine{% else %}theirs{% endif %}">
+          {% if m.name %}<span class="who">{{ m.name }}</span>{% endif %}{{ m.text }}
+        </div>
+      {% endfor %}
+      <div class="bubble mine draft">
+        <span class="who">Draft, not sent</span>{{ selected.draft }}
+      </div>
+    </div>
+
+    {% if selected.action == "safety" %}
+      <div class="care-card safety">
+        <p class="care-title">This one isn't rewritten</p>
+        <p>{{ selected.why }}</p>
+        <p class="care-note">In the app, the writer sees support resources instead of a softer version.</p>
+      </div>
+    {% elif selected.action == "keep" %}
+      <div class="care-card keep">
+        <p class="care-title"><svg class="mini-heart"><use href="#heart"/></svg> Already kind, sent as written</p>
+        <p class="why">{{ selected.why }}</p>
+      </div>
+    {% else %}
+      <div class="care-card">
+        <p class="care-title"><svg class="mini-heart"><use href="#heart"/></svg>
+          {% if selected.action == "pause" %}Take a breath first{% else %}A kinder way to say it{% endif %}</p>
+        <p class="care-text">{{ selected.suggestion }}</p>
+        <p class="why">{{ selected.why }}</p>
+      </div>
+    {% endif %}
+
+    {% if selected.bad_suggestion %}
+      <details class="weaker">
+        <summary>Weaker version (used as “rejected” for DPO)</summary>
+        <p>{{ selected.bad_suggestion }}</p>
+      </details>
+    {% endif %}
+  </div>
+  {% else %}
+    <div class="phone empty-phone"><p>Add a .jsonl file to the <code>data/</code> folder to see it here.</p></div>
+  {% endif %}
+</section>
+{% endblock %}

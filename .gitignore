@@ -1,0 +1,15 @@
+# secrets and local state
+.env
+db.sqlite3
+db/
+staticfiles/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# data: keep the eval set, never commit generated or real user data
+data/*.jsonl
+!data/eval_set_v1.jsonl
