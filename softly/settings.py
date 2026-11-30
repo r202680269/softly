@@ -149,6 +149,9 @@ SOFTLY_DATA_DIR = Path(os.environ.get("SOFTLY_DATA_DIR", BASE_DIR / "data"))
 # Local model that writes the kinder suggestions (served by Ollama on this machine)
 SOFTLY_MODEL = os.environ.get("SOFTLY_MODEL", "qwen3.5:9b")
 # The ollama package reads OLLAMA_HOST (e.g. http://host.docker.internal:11434) from the environment.
+# Safety-only check before every rewrite. Same model by default; "" turns the model layer off
+# (the hard patterns always run).
+SOFTLY_SAFETY_MODEL = os.environ.get("SOFTLY_SAFETY_MODEL", SOFTLY_MODEL)
 SOFTLY_OLLAMA_TIMEOUT = 60  # seconds
 
 # Real-time messaging. One server process: in-memory is fine. Several processes or Docker: set REDIS_URL.

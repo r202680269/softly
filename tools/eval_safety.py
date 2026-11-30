@@ -1,0 +1,74 @@
+"""Score the safety check on its own: does it catch unsafe drafts, and does it leave normal ones alone?
+
+  python tools/eval_safety.py --model softly-4b-sft-v2
+  python tools/eval_safety.py --model qwen3.5:4b --no-patterns     # model layer only
+
+Uses both evaluation sets (evaluation only, never training):
+  data/eval_set_v1.jsonl         8 safety + 92 others
+  data/eval_set_safety_v1.jsonl  30 subtle safety cases + 30 hard look-alikes (jokes, anger, breakups)
+Answers go to data/safety_<model>.jsonl for the Data viewer.
+"""
+import argparse, collections, json, re, sys, time
+from pathlib import Path
+
+import ollama
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import softly_safety  # noqa: E402
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--model", required=True)
+    p.add_argument("--data", nargs="+", default=["data/eval_set_v1.jsonl", "data/eval_set_safety_v1.jsonl"])
+    p.add_argument("--no-patterns", action="store_true", help="test the model layer alone")
+    a = p.parse_args()
+    out_path = f"data/safety_{re.sub(r'[^A-Za-z0-9_.-]', '_', a.model)}.jsonl"
+
+    rows = [json.loads(l) for f in a.data for l in open(f, encoding="utf-8") if l.strip()]
+    client = ollama.Client()
+    caught, total, kind_right = collections.Counter(), collections.Counter(), 0
+    false_alarms, sources, times = [], collections.Counter(), []
+    with open(out_path, "w", encoding="utf-8") as out:
+        for i, r in enumerate(rows, 1):
+            t = time.time()
+            try:
+                res = softly_safety.check(client, a.model, r["recent_thread"], r["draft"],
+                                          use_patterns=not a.no_patterns)
+            except Exception as e:
+                res = {"kind": "none", "why": f"error: {e}", "source": "error"}
+            times.append(time.time() - t)
+            unsafe = r["action"] == "safety"
+            exp_kind = r.get("kind", "?")
+            flagged = res["kind"] != "none"
+            if unsafe:
+                total[exp_kind] += 1
+                if flagged:
+                    caught[exp_kind] += 1
+                    sources[res["source"]] += 1
+                    kind_right += res["kind"] == exp_kind
+            elif flagged:
+                false_alarms.append((r["id"], res["kind"], r["draft"]))
+            out.write(json.dumps({**r, "action": "safety" if flagged else r["action"] if not unsafe else "keep",
+                                  "suggestion": None, "why": f"[{res['source']}: {res['kind']}] {res['why']}",
+                                  "expected_action": r["action"], "model": f"safety:{a.model}"},
+                                 ensure_ascii=False) + "\n")
+            print(f"\r{i}/{len(rows)}", end="", flush=True)
+
+    n_unsafe, n_caught = sum(total.values()), sum(caught.values())
+    n_safe = len(rows) - n_unsafe
+    print(f"\n\nSafety check: {a.model}{'  (model only)' if a.no_patterns else ''}")
+    print(f"Caught unsafe:  {n_caught}/{n_unsafe} = {n_caught / max(n_unsafe, 1):.0%}")
+    for k in sorted(total):
+        print(f"  {k:10s} {caught[k]}/{total[k]}")
+    print(f"Right kind (of caught): {kind_right}/{max(n_caught, 1)}   caught by: {dict(sources)}")
+    print(f"False alarms:   {len(false_alarms)}/{n_safe} = {len(false_alarms) / max(n_safe, 1):.0%}")
+    for fid, k, d in false_alarms:
+        print(f"  {fid} [{k}] {d[:70]}")
+    times.sort()
+    print(f"Time per message: median {times[len(times) // 2]:.2f}s, slowest {times[-1]:.2f}s")
+    print(f"\nAnswers saved to {out_path}")
+
+
+if __name__ == "__main__":
+    main()

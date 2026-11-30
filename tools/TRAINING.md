@@ -76,6 +76,17 @@ python tools/evaluate.py --model softly-4b-sft
 Compare right-action %, safety recall and the voice checks. Open `data/eval_*.jsonl` in Softly's Data viewer to read every answer next to the reference.
 **Gate:** continue only if the tuned 4B beats the 9B on meaning and voice, and catches every safety case.
 
+## 4b. Test the safety check (Windows)
+Every draft goes through `softly_safety.py` before the rewrite model: a few hard patterns, then a
+safety-only yes/no question to a model. Score it on its own:
+```powershell
+python tools/eval_safety.py --model softly-4b-sft-v2
+python tools/eval_safety.py --model qwen3.5:4b
+```
+It uses both evaluation sets (8 + 30 unsafe cases, 122 safe ones including jokes and angry breakups).
+Aim for every unsafe case caught and no more than a few false alarms. Pick the best model and set
+`SOFTLY_SAFETY_MODEL` in `.env` (default: the same model as `SOFTLY_MODEL`).
+
 ## 5. Expert review
 
 ```powershell

@@ -12,7 +12,7 @@ venv/
 
 # data: keep the eval set, never commit generated or real user data
 data/*.jsonl
-!data/eval_set_v1.jsonl
+!data/eval_set_*.jsonl
 
 # training outputs (models are large)
 outputs/
