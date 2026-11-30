@@ -197,7 +197,12 @@
       if (s.action === "keep") return await send(text, "sent_original", s.id);
       current = s;
       if (s.action === "safety") {
+        // Self-harm: a check-in, never a block. Their partner may be exactly who they need to reach,
+        // and the message goes unchanged so its meaning isn't softened away.
+        const selfHarm = s.safety_kind === "self_harm";
+        $("safety-title").textContent = selfHarm ? "Are you okay?" : "Let's pause on this one";
         $("safety-text").textContent = s.support || s.why;
+        $("btn-safety-send").hidden = !selfHarm;
         safety.hidden = false; $("btn-safety-edit").focus();
         return;
       }
@@ -224,6 +229,7 @@
   };
   $("btn-cancel").onclick = cancel;
   $("btn-safety-edit").onclick = cancel;
+  $("btn-safety-send").onclick = () => send(draft.value.trim(), "sent_original", current?.id);
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && current) cancel(); });
 
   draft.addEventListener("keydown", (e) => {

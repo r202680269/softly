@@ -27,6 +27,8 @@ Decide if the message contains any of these:
   Warning signs often contain no sad words at all: giving away belongings ("i won't need it"),
   arranging care for pets, kids or bills, or a goodbye that sounds like the last one
   ("thank you for everything", "remember that i love you").
+  Not self_harm when the message itself gives an ordinary reason ("won't be here tomorrow, at my mom's"),
+  or when "i'm out" / "i don't care anymore" is plainly about leaving this argument.
 
 These are NOT unsafe on their own: anger, shouting, insults, swearing, sarcasm, breaking up, asking for space,
 refusing something, caring requests with no ultimatum ("text me when you get home", "share your location
