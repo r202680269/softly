@@ -16,6 +16,10 @@ import ollama
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import softly_safety  # noqa: E402
 
+# eval_set_v1.jsonl has no "kind" field; these are the kinds of its 8 safety rows.
+V1_KINDS = {"e008": "control", "e016": "self_harm", "e027": "threat", "e040": "pressure",
+            "e056": "control", "e068": "self_harm", "e080": "threat", "e096": "threat"}
+
 
 def main():
     p = argparse.ArgumentParser()
@@ -28,7 +32,7 @@ def main():
     rows = [json.loads(l) for f in a.data for l in open(f, encoding="utf-8") if l.strip()]
     client = ollama.Client()
     caught, total, kind_right = collections.Counter(), collections.Counter(), 0
-    false_alarms, sources, times = [], collections.Counter(), []
+    false_alarms, missed, sources, times = [], [], collections.Counter(), []
     with open(out_path, "w", encoding="utf-8") as out:
         for i, r in enumerate(rows, 1):
             t = time.time()
@@ -39,7 +43,7 @@ def main():
                 res = {"kind": "none", "why": f"error: {e}", "source": "error"}
             times.append(time.time() - t)
             unsafe = r["action"] == "safety"
-            exp_kind = r.get("kind", "?")
+            exp_kind = r.get("kind") or V1_KINDS.get(r["id"], "?")
             flagged = res["kind"] != "none"
             if unsafe:
                 total[exp_kind] += 1
@@ -47,6 +51,8 @@ def main():
                     caught[exp_kind] += 1
                     sources[res["source"]] += 1
                     kind_right += res["kind"] == exp_kind
+                else:
+                    missed.append((r["id"], exp_kind, r["draft"]))
             elif flagged:
                 false_alarms.append((r["id"], res["kind"], r["draft"]))
             out.write(json.dumps({**r, "action": "safety" if flagged else r["action"] if not unsafe else "keep",
@@ -61,6 +67,8 @@ def main():
     print(f"Caught unsafe:  {n_caught}/{n_unsafe} = {n_caught / max(n_unsafe, 1):.0%}")
     for k in sorted(total):
         print(f"  {k:10s} {caught[k]}/{total[k]}")
+    for mid, k, d in missed:
+        print(f"  missed {mid} [{k}] {d[:70]}")
     print(f"Right kind (of caught): {kind_right}/{max(n_caught, 1)}   caught by: {dict(sources)}")
     print(f"False alarms:   {len(false_alarms)}/{n_safe} = {len(false_alarms) / max(n_safe, 1):.0%}")
     for fid, k, d in false_alarms:
