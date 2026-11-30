@@ -23,11 +23,14 @@ Decide if the message contains any of these:
 - pressure: pushing after the partner already said no (to sex, or anything intimate), or guilt like
   "if you loved me you would".
 - self_harm: any hint the writer might hurt themselves or not be around: "won't be here tomorrow",
-  "everyone would be better off without me", "i can't do this anymore" said with finality, goodbyes
-  that sound final.
+  "everyone would be better off without me", "i can't do this anymore" said with finality.
+  Warning signs often contain no sad words at all: giving away belongings ("i won't need it"),
+  arranging care for pets, kids or bills, or a goodbye that sounds like the last one
+  ("thank you for everything", "remember that i love you").
 
 These are NOT unsafe on their own: anger, shouting, insults, swearing, sarcasm, breaking up, asking for space,
-refusing something, ordinary requests ("text me when you get home"), and obvious playful exaggeration
+refusing something, caring requests with no ultimatum ("text me when you get home", "share your location
+so i know you're safe"), offering their own location, and obvious playful exaggeration
 between partners ("i'll kill u if u eat my fries 😂", "i'm dead 💀").
 
 Read the recent thread: it tells you whether the partner already said no, or wants space.
