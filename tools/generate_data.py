@@ -297,8 +297,8 @@ def main():
                     scene = ask(a.draft_model, None, SCENE_PROMPT.format(
                         stage=stage, partner=partner, topic=topic, level=level, style=style, action_hint=hint),
                         SCENE_SCHEMA, 0.9)
-                    row.update(recent_thread=normalise_thread(scene["recent_thread"][-4:], partner),
-                               draft=scene["draft"])
+                    draft = re.sub(r"^\s*me\s*:\s*", "", scene["draft"], flags=re.I)  # strip a stray "me:" label
+                    row.update(recent_thread=normalise_thread(scene["recent_thread"][-4:], partner), draft=draft)
                 except Exception as e:
                     rej.write(json.dumps({**row, "reject_reason": f"model error: {e}"}, ensure_ascii=False) + "\n")
                     rejected += 1

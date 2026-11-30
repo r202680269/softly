@@ -86,7 +86,12 @@ def main():
     with open(a.val, encoding="utf-8") as f:
         samples = [json.loads(l) for _, l in zip(range(3), f)]
     for s in samples:
-        prompt = tokenizer.apply_chat_template(s["messages"][:-1], tokenize=False, add_generation_prompt=True)
+        # thinking off, exactly like training and like Ollama with think=False
+        try:
+            prompt = tokenizer.apply_chat_template(s["messages"][:-1], tokenize=False, add_generation_prompt=True,
+                                                   enable_thinking=False)
+        except TypeError:
+            prompt = tokenizer.apply_chat_template(s["messages"][:-1], tokenize=False, add_generation_prompt=True)
         ids = text_tok(text=prompt, return_tensors="pt").to(model.device)
         out = model.generate(**ids, max_new_tokens=200, temperature=0.3, do_sample=True)
         print("\nDRAFT:", json.loads(s["messages"][1]["content"])["draft"])

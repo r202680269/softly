@@ -6,7 +6,7 @@ Writes data/sft_train.jsonl, data/sft_val.jsonl and data/dpo_pool.jsonl.
 The DPO pool is held back from SFT: those drafts become review items for the expert.
 Never pass the Claude-written eval set (eval_set_v1.jsonl) here: it is for evaluation only.
 """
-import argparse, collections, json, random, sys
+import argparse, collections, json, random, re, sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -23,6 +23,8 @@ def load(path):
                 r = json.loads(line)
             except json.JSONDecodeError:
                 continue
+            if r.get("draft"):
+                r["draft"] = re.sub(r"^\s*me\s*:\s*", "", r["draft"], flags=re.I)  # stray "me:" label
             if r.get("draft") and r.get("action") in ACTIONS and r.get("couple_id"):
                 if r["action"] == "keep":
                     r["suggestion"] = r["draft"]
