@@ -97,9 +97,27 @@ docker compose exec web python manage.py create_reviewer dr_kim
 Give the professional the printed password. They log in, open **Review**, and work through the batch (about 30–60 seconds per item). Model names are hidden and options are shuffled.
 Ask them to also write their own version whenever none of the options is right: those are the most valuable pairs.
 
-Export the pairs (or use **Download DPO pairs** on the Review page as a staff user):
+### Several reviewers
+Give each person their own login; their answers are stored separately and each sees their own progress.
+Set how much someone's choices count (default 1, 0 = ignore), here or later in Admin › Reviewer profiles:
+```powershell
+docker compose exec web python manage.py create_reviewer amina --weight 2 --note "couples therapist"
+docker compose exec web python manage.py create_reviewer jun --weight 1
+```
+**Check items:** add `"gold_action": "safety"` (or keep/rewrite/pause) to a few rows of the JSONL before importing.
+They look like any other item; `review_stats` shows who gets them right.
+
+See how each reviewer is doing, and where they disagree:
+```powershell
+docker compose exec web python manage.py review_stats --batch round1 --disputed
+```
+
+Export the pairs (or use **Download DPO pairs** on the Review page as a staff user). Answers are combined per
+item by weighted vote; items without a clear winner (under 60% of the weight) are left out, so reviewers who
+disagree never teach the model opposite things:
 ```powershell
 docker compose exec web python manage.py export_dpo --out /app/data/dpo_round1.jsonl --batch round1
+docker compose exec web python manage.py export_dpo --min-reviewers 2 --exclude jun    # stricter
 ```
 
 ## 6. DPO (Ubuntu)

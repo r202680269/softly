@@ -11,6 +11,8 @@ class ReviewItem(models.Model):
     recent_thread = models.JSONField(default=list, blank=True)
     draft = models.TextField()
     candidates = models.JSONField(default=list)  # [{model, action, suggestion, why}]
+    # Optional known answer, used to check reviewers (they can't tell which items have one).
+    gold_action = models.CharField(max_length=10, blank=True)
     created = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -33,3 +35,16 @@ class Judgment(models.Model):
 
     class Meta:
         unique_together = [("item", "reviewer")]
+
+
+class ReviewerProfile(models.Model):
+    """How much a reviewer's choices count in the exported training pairs.
+
+    1.0 = normal, 2.0 = counts double (e.g. a senior therapist), 0 = ignored (e.g. a trial reviewer).
+    """
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="review_profile")
+    weight = models.FloatField(default=1.0)
+    note = models.CharField(max_length=200, blank=True)
+
+    def __str__(self):
+        return f"{self.user.username} (weight {self.weight})"

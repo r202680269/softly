@@ -1,6 +1,9 @@
 """Load review items made by tools/make_candidates.py.
 
   python manage.py import_review_batch data/review_round1.jsonl --batch round1
+
+A row may carry "gold_action" (keep/rewrite/pause/safety): a check item whose answer is known.
+Reviewers can't tell it apart; review_stats reports how often each reviewer gets these right.
 """
 import json
 
@@ -33,6 +36,6 @@ class Command(BaseCommand):
             ReviewItem.objects.create(
                 batch=batch, source_id=str(row.get("id") or ""), style_profile=row.get("style_profile") or "",
                 style_examples=row.get("style_examples") or [], recent_thread=row.get("recent_thread") or [],
-                draft=row["draft"], candidates=cands[:4])
+                draft=row["draft"], candidates=cands[:4], gold_action=row.get("gold_action") or "")
             made += 1
         self.stdout.write(self.style.SUCCESS(f"Imported {made} items into batch '{batch}' (skipped {skipped})."))

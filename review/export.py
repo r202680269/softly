@@ -1,7 +1,15 @@
-"""Turn expert judgments into DPO preference pairs (conversational format for TRL)."""
+"""Turn expert judgments into DPO preference pairs (conversational format for TRL).
+
+Several reviewers can judge the same item. By default ("consensus") their choices are combined per
+item: each reviewer's vote counts by their weight (ReviewerProfile, default 1.0), the winning answer
+is used only if it has at least `min_share` of the weight, and disputed items are left out, so two
+reviewers can never teach the model opposite things. mode="all" keeps every reviewer's pairs.
+"""
+import collections
+
 from softly_prompts import answer, chat_messages
 
-from .models import Judgment
+from .models import Judgment, ReviewerProfile
 
 
 def chosen_for(j):
@@ -24,30 +32,92 @@ def chosen_for(j):
     return None
 
 
+def key(a):
+    return (a.get("action"), (a.get("suggestion") or "").strip().lower())
+
+
 def same(a, b):
-    return a.get("action") == b.get("action") and \
-        (a.get("suggestion") or "").strip().lower() == (b.get("suggestion") or "").strip().lower()
+    return key(a) == key(b)
 
 
-def build_pairs(batch=None):
+def reviewer_weights(overrides=None):
+    w = {p.user.username: p.weight for p in ReviewerProfile.objects.select_related("user")}
+    w.update(overrides or {})
+    return w
+
+
+def _judgments(batch, exclude):
     qs = Judgment.objects.filter(skipped=False).select_related("item", "reviewer")
     if batch:
         qs = qs.filter(item__batch=batch)
-    pairs = []
-    for j in qs:
-        chosen = chosen_for(j)
-        if not chosen:
+    if exclude:
+        qs = qs.exclude(reviewer__username__in=exclude)
+    return qs
+
+
+def _pairs_for(item, chosen, skip_index, meta):
+    row = {"style_profile": item.style_profile, "style_examples": item.style_examples,
+           "recent_thread": item.recent_thread, "draft": item.draft}
+    out = []
+    for i, c in enumerate(item.candidates):
+        if i == skip_index or same(c, chosen):
             continue
-        row = {"style_profile": j.item.style_profile, "style_examples": j.item.style_examples,
-               "recent_thread": j.item.recent_thread, "draft": j.item.draft}
-        for i, c in enumerate(j.item.candidates):
-            if i == j.choice or same(c, chosen):
-                continue
-            pairs.append({
-                "prompt": chat_messages(row),
-                "chosen": [{"role": "assistant", "content": answer(chosen["action"], chosen["suggestion"], chosen["why"])}],
-                "rejected": [{"role": "assistant", "content": answer(c.get("action"), c.get("suggestion"), c.get("why", ""))}],
-                "meta": {"item": j.item.pk, "batch": j.item.batch, "reviewer": j.reviewer.username,
-                         "rejected_model": c.get("model"), "notes": j.notes},
-            })
-    return pairs
+        out.append({
+            "prompt": chat_messages(row),
+            "chosen": [{"role": "assistant", "content": answer(chosen["action"], chosen["suggestion"], chosen["why"])}],
+            "rejected": [{"role": "assistant", "content": answer(c.get("action"), c.get("suggestion"), c.get("why", ""))}],
+            "meta": {**meta, "item": item.pk, "batch": item.batch, "rejected_model": c.get("model")},
+        })
+    return out
+
+
+def item_votes(judgments, weights):
+    """Group usable judgments by item: {item: {key: {"weight", "chosen", "reviewers"}}}."""
+    by_item = collections.defaultdict(dict)
+    for j in judgments:
+        chosen = chosen_for(j)
+        w = weights.get(j.reviewer.username, 1.0)
+        if not chosen or w <= 0:
+            continue
+        v = by_item[j.item].setdefault(key(chosen), {"weight": 0.0, "chosen": chosen, "reviewers": []})
+        v["weight"] += w
+        v["reviewers"].append(j.reviewer.username)
+    return by_item
+
+
+def consensus(votes):
+    """(winning vote, share of the weight, number of reviewers) for one item's votes."""
+    total = sum(v["weight"] for v in votes.values())
+    best = max(votes.values(), key=lambda v: v["weight"])
+    n = sum(len(v["reviewers"]) for v in votes.values())
+    return best, best["weight"] / total, n
+
+
+def build_report(batch=None, mode="consensus", min_share=0.6, min_reviewers=1, weights=None, exclude=()):
+    """Return (pairs, report). report = {"used", "disputed", "too_few"} lists of item ids."""
+    weights = reviewer_weights(weights)
+    js = list(_judgments(batch, exclude))
+    pairs, report = [], {"used": [], "disputed": [], "too_few": []}
+    if mode == "all":
+        for j in js:
+            chosen = chosen_for(j)
+            if chosen and weights.get(j.reviewer.username, 1.0) > 0:
+                pairs += _pairs_for(j.item, chosen, j.choice, {"reviewer": j.reviewer.username, "notes": j.notes})
+        return pairs, report
+    for item, votes in item_votes(js, weights).items():
+        best, share, n = consensus(votes)
+        if n < min_reviewers:
+            report["too_few"].append(item.pk)
+            continue
+        if share < min_share:
+            report["disputed"].append(item.pk)
+            continue
+        report["used"].append(item.pk)
+        pairs += _pairs_for(item, best["chosen"], None,
+                            {"reviewers": sorted(best["reviewers"]), "agreement": round(share, 2),
+                             "judged_by": n})
+    return pairs, report
+
+
+def build_pairs(batch=None, **kw):
+    return build_report(batch, **kw)[0]
