@@ -63,6 +63,47 @@ def style_problem(style, draft):
     return None
 
 
+CASINGS = ("all lowercase", "normal capitalisation", "lowercase, caps when upset or excited")
+LENGTHS = ("very short messages", "short one-liners", "medium-length messages",
+           "longer messages, sometimes several sentences")
+
+
+def fix_style(style, thread, draft):
+    """Rewrite the style description to match how the writer actually texts in this example.
+
+    The style was invented in code and the scene model sometimes ignored parts of it. The messages are
+    the real data here, so the description is corrected to fit them instead of throwing the row away.
+    Returns (new_style, list of changes)."""
+    mine = [draft] + [m.split(":", 1)[1] for m in thread if m.lower().startswith("me:")]
+    text = " ".join(mine)
+    letters = [c for c in text if c.isalpha()]
+    parts = [x.strip() for x in style.split(",")]
+    changes = []
+    joined = style
+    # casing
+    lower = letters and not any(c.isupper() for c in text.replace("I'", "i'").replace(" I ", " i "))
+    if joined.lower().startswith("normal capitalisation") and lower and len(text.split()) >= 6:
+        joined = "all lowercase" + joined[len("normal capitalisation"):]
+        changes.append("casing")
+    elif joined.lower().startswith("all lowercase") and style_problem(joined, draft) == \
+            "style says all lowercase, draft has capitals":
+        joined = "normal capitalisation" + joined[len("all lowercase"):]
+        changes.append("casing")
+    # emoji
+    if "no emoji" in joined and EMOJI.search(text):
+        found = "".join(dict.fromkeys(EMOJI.findall(text)))[:3]
+        joined = joined.replace("no emoji", f"occasional emoji ({found})")
+        changes.append("emoji")
+    # length
+    n = len(draft.split())
+    if any(l in joined for l in LENGTHS[:2]) and n > 25:
+        want = LENGTHS[2] if n <= 40 else LENGTHS[3]
+        for l in LENGTHS[:2]:
+            joined = joined.replace(l, want)
+        changes.append("length")
+    return joined, changes
+
+
 def scene_problem(model, style, thread, draft):
     """Ask a model whether the scene makes sense. Returns a reason or None."""
     import ollama
@@ -103,6 +144,8 @@ def main():
     p.add_argument("--model", default="", help="Ollama model for the scene check (e.g. qwen3.8:27b); "
                                                "leave out for the style check only")
     p.add_argument("--limit", type=int, default=0, help="check only the first N rows (for an estimate)")
+    p.add_argument("--fix-style", action="store_true",
+                   help="correct the style description to match the messages instead of dropping the row")
     a = p.parse_args()
 
     src = Path(a.path)
@@ -111,10 +154,15 @@ def main():
         rows = rows[:a.limit]
     clean_path, flag_path = src.with_name(src.stem + "_clean.jsonl"), src.with_name(src.stem + "_flagged.jsonl")
     reasons = collections.Counter()
-    n_clean = 0
+    n_clean = n_fixed = 0
     with open(clean_path, "w", encoding="utf-8") as clean, open(flag_path, "w", encoding="utf-8") as flag:
         for i, r in enumerate(rows, 1):
             style, thread, draft = r.get("style_profile", ""), r.get("recent_thread", []), r.get("draft", "")
+            if a.fix_style:
+                new, changes = fix_style(style, thread, draft)
+                if changes:
+                    r["style_profile_original"], r["style_profile"], style = style, new, new
+                    n_fixed += 1
             reason = style_problem(style, draft)
             if not reason and "candidates" in r:
                 r["candidates"] = distinct_candidates(r["candidates"])
@@ -134,7 +182,8 @@ def main():
             print(f"\r{i}/{len(rows)}  clean {n_clean}", end="", flush=True)
 
     n = len(rows)
-    print(f"\n\nClean: {n_clean}/{n} = {n_clean / max(n, 1):.0%}   flagged: {n - n_clean}")
+    print(f"\n\nClean: {n_clean}/{n} = {n_clean / max(n, 1):.0%}   flagged: {n - n_clean}"
+          + (f"   style descriptions corrected: {n_fixed}" if a.fix_style else ""))
     for k, v in reasons.most_common():
         print(f"  {v:4d}  {k}")
     print(f"\n{clean_path}\n{flag_path}  (open in the Data viewer to see why each was flagged)")
