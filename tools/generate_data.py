@@ -26,6 +26,7 @@ import ollama
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from softly_prompts import ACTIONS, RULES, user_message  # noqa: E402
+from check_scenes import scene_problem, style_problem  # noqa: E402  (same folder)
 
 # ---------------------------------------------------------------- styles ---
 
@@ -259,6 +260,8 @@ def main():
     p.add_argument("--draft-model", default="qwen3.5:9b")
     p.add_argument("--label-model", default="qwen3.5:9b")
     p.add_argument("--judge-model", default="", help="optional: score each example and reject weak ones")
+    p.add_argument("--scene-model", default="", help="optional: reject scenes whose draft doesn't follow "
+                                                       "from the thread (e.g. qwen3.8:27b)")
     p.add_argument("--candidates", type=int, default=2, help="labels tried per draft; the best passing one is kept")
     p.add_argument("--out", default="data/synthetic.jsonl")
     p.add_argument("--rejected", default="data/rejected.jsonl")
@@ -299,8 +302,12 @@ def main():
                         SCENE_SCHEMA, 0.9)
                     draft = re.sub(r"^\s*me\s*:\s*", "", scene["draft"], flags=re.I)  # strip a stray "me:" label
                     row.update(recent_thread=normalise_thread(scene["recent_thread"][-4:], partner), draft=draft)
+                    bad = style_problem(style, draft) or (
+                        a.scene_model and scene_problem(a.scene_model, style, row["recent_thread"], draft))
                 except Exception as e:
-                    rej.write(json.dumps({**row, "reject_reason": f"model error: {e}"}, ensure_ascii=False) + "\n")
+                    bad = f"model error: {e}"
+                if bad:
+                    rej.write(json.dumps({**row, "reject_reason": f"scene: {bad}"}, ensure_ascii=False) + "\n")
                     rejected += 1
                     continue
 

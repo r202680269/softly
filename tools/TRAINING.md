@@ -89,6 +89,12 @@ Aim for every unsafe case caught and no more than a few false alarms. Pick the b
 
 ## 5. Expert review
 
+Before reviewers see anything, drop scenes that don't make sense and near-identical options:
+```powershell
+python tools/check_scenes.py data/review_round1.jsonl --model qwen3.8:27b
+```
+Then use `data/review_round1_clean.jsonl` below. New data: add `--scene-model qwen3.8:27b` to generate_data.py.
+
 ```powershell
 python tools/make_candidates.py --models softly-4b-sft,qwen3.5:9b --limit 200 --out data/review_round1.jsonl
 docker compose exec web python manage.py import_review_batch /app/data/review_round1.jsonl --batch round1
