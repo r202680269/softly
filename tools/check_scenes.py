@@ -104,7 +104,7 @@ def fix_style(style, thread, draft):
     return joined, changes
 
 
-def scene_problem(model, style, thread, draft):
+def scene_problem(model, style, thread, draft, check_style=True):
     """Ask a model whether the scene makes sense. Returns a reason or None."""
     import ollama
     user = json.dumps({"style_profile": style, "recent_thread": thread, "draft": draft}, ensure_ascii=False)
@@ -119,7 +119,8 @@ def scene_problem(model, style, thread, draft):
             if attempt == 2:
                 raise
             time.sleep(2)
-    failed = [k for k in ("coherent", "realistic", "fits_style") if not out.get(k, True)]
+    keys = ("coherent", "realistic", "fits_style") if check_style else ("coherent", "realistic")
+    failed = [k for k in keys if not out.get(k, True)]
     if not failed:
         return None
     return f"not {'/'.join(failed)}: {out.get('problem', '').strip()}"
@@ -170,7 +171,9 @@ def main():
                     reason = "options are near copies of each other"
             if not reason and a.model:
                 try:
-                    reason = scene_problem(a.model, style, thread, draft)
+                    # With --fix-style the description is an approximation we just corrected, so a
+                    # remaining style quibble (a slang word or pet name not used) doesn't drop the row.
+                    reason = scene_problem(a.model, style, thread, draft, check_style=not a.fix_style)
                 except Exception as e:
                     reason = f"check failed: {e}"
             if reason:
