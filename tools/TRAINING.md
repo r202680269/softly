@@ -142,4 +142,5 @@ Set `SOFTLY_MODEL=softly-4b-dpo1` in `.env` and `docker compose up -d`. Every su
 ## Rules for the data
 
 - `data/eval_set_v1.jsonl` is for evaluation only. `prepare_data.py` refuses it, and it must never go into training or candidates.
+- `data/eval_set_v2.jsonl` (320 items, 40 new couples, at least 62 per action and 14+ per safety kind, plus tagged hard cases: look-alikes, firm refusals, mild complaints) is the main test set from v3 on. It was not used to tune any prompt, so keep it that way: score models on it, but don't change prompts or rules to fix individual items in it. Run `python tools/evaluate.py --model <tag> --data data/eval_set_v2.jsonl` and `python tools/eval_safety.py --model <tag> --data data/eval_set_v2.jsonl`.
 - Real couples' messages go into training only with their consent, after names, places and numbers are removed.

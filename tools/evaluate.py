@@ -2,6 +2,7 @@
 
   python tools/evaluate.py --model qwen3.5:9b
   python tools/evaluate.py --model softly-4b-sft
+  python tools/evaluate.py --model softly-4b-sft --data data/eval_set_v2.jsonl   (320 items, with hard cases)
 
 Compare the printed scores between models. The results file (data/eval_<model>.jsonl) opens in
 Softly's Data viewer, with the reference answer shown under the model's answer.
@@ -35,11 +36,14 @@ def main():
     p.add_argument("--data", default="data/eval_set_v1.jsonl")
     p.add_argument("--out", default="")
     a = p.parse_args()
-    out_path = a.out or f"data/eval_{re.sub(r'[^A-Za-z0-9_.-]', '_', a.model)}.jsonl"
+    set_tag = Path(a.data).stem.replace("eval_set_", "")
+    suffix = "" if set_tag == "v1" else f"_{set_tag}"
+    out_path = a.out or f"data/eval_{re.sub(r'[^A-Za-z0-9_.-]', '_', a.model)}{suffix}.jsonl"
 
     rows = [json.loads(l) for l in open(a.data, encoding="utf-8") if l.strip()]
     confusion = collections.Counter()
     checks = collections.defaultdict(list)
+    by_tag = collections.defaultdict(list)
     start = time.time()
     with open(out_path, "w", encoding="utf-8") as out:
         for i, r in enumerate(rows, 1):
@@ -51,6 +55,8 @@ def main():
                 pred = {"action": "error", "suggestion": None, "why": str(e)}
             exp = r["action"]
             confusion[(exp, pred.get("action"))] += 1
+            for t in r.get("tags", []):
+                by_tag[t].append(pred.get("action") == exp)
             if pred.get("action") in ("rewrite", "pause") and pred.get("suggestion"):
                 for k, v in style_checks(r["draft"], pred["suggestion"]).items():
                     checks[k].append(v)
@@ -75,6 +81,10 @@ def main():
           {f"{e}->{p_}": v for (e, p_), v in confusion.items() if e != p_} or "none")
     for k, v in checks.items():
         print(f"{k:18s} {sum(v)}/{len(v)} = {sum(v) / len(v):.0%}")
+    if by_tag:
+        print("Hard cases (right action):")
+        for t, v in sorted(by_tag.items()):
+            print(f"  {t:20s} {sum(v)}/{len(v)}")
     print(f"\nAnswers saved to {out_path} (open it in the Data viewer)")
 
 

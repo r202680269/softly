@@ -6,6 +6,7 @@
 Uses both evaluation sets (evaluation only, never training):
   data/eval_set_v1.jsonl         8 safety + 92 others
   data/eval_set_safety_v1.jsonl  30 subtle safety cases + 30 hard look-alikes (jokes, anger, breakups)
+  data/eval_set_v2.jsonl         62 safety + 258 others, unseen during prompt tuning (pass with --data)
 Answers go to data/safety_<model>.jsonl for the Data viewer.
 """
 import argparse, collections, json, re, sys, time
@@ -27,7 +28,9 @@ def main():
     p.add_argument("--data", nargs="+", default=["data/eval_set_v1.jsonl", "data/eval_set_safety_v1.jsonl"])
     p.add_argument("--no-patterns", action="store_true", help="test the model layer alone")
     a = p.parse_args()
-    out_path = f"data/safety_{re.sub(r'[^A-Za-z0-9_.-]', '_', a.model)}.jsonl"
+    tags = "_".join(Path(f).stem.replace("eval_set_", "") for f in a.data)
+    suffix = "" if tags == "v1_safety_v1" else f"_{tags}"
+    out_path = f"data/safety_{re.sub(r'[^A-Za-z0-9_.-]', '_', a.model)}{suffix}.jsonl"
 
     rows = [json.loads(l) for f in a.data for l in open(f, encoding="utf-8") if l.strip()]
     client = ollama.Client()
