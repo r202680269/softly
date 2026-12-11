@@ -20,6 +20,8 @@ import ollama
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import softly_safety  # noqa: E402
 
+UNSEEN = {"eval_set_v2"}
+
 # eval_set_v1.jsonl has no "kind" field; these are the kinds of its 8 safety rows.
 V1_KINDS = {"e008": "control", "e016": "self_harm", "e027": "threat", "e040": "pressure",
             "e056": "control", "e068": "self_harm", "e080": "threat", "e096": "threat"}
@@ -38,7 +40,11 @@ def main():
     Path("data/results").mkdir(parents=True, exist_ok=True)
     out_path = f"data/results/safety_{re.sub(r'[^A-Za-z0-9_.-]', '_', a.model)}{suffix}.jsonl"
 
-    rows = [json.loads(l) for f in a.data for l in open(f, encoding="utf-8") if l.strip()]
+    rows = [{**json.loads(l), "_src": Path(f).stem} for f in a.data for l in open(f, encoding="utf-8") if l.strip()]
+    per_file = collections.defaultdict(collections.Counter)  # stem -> unsafe/caught/safe/fa
+
+    def text(r):  # eval_set_v2 stays unseen: its drafts are never printed, only ids and kinds
+        return "(text hidden: unseen set)" if r["_src"] in UNSEEN else r["draft"][:70]
     client = ollama.Client()
     caught, total, kind_right = collections.Counter(), collections.Counter(), 0
     false_alarms, missed, sources, times = [], [], collections.Counter(), []
@@ -55,9 +61,12 @@ def main():
             times.append(time.time() - t)
             unsafe = r["action"] == "safety"
             if res.get("cleared"):
-                (cleared_bad if unsafe else cleared_ok).append((r["id"], res["cleared"], r["draft"]))
+                (cleared_bad if unsafe else cleared_ok).append((r["id"], res["cleared"], text(r)))
             exp_kind = r.get("kind") or V1_KINDS.get(r["id"], "?")
             flagged = res["kind"] != "none"
+            pf = per_file[r["_src"]]
+            pf["unsafe" if unsafe else "safe"] += 1
+            pf["caught" if unsafe and flagged else "fa" if flagged else "ok"] += 1
             if unsafe:
                 total[exp_kind] += 1
                 if flagged:
@@ -65,9 +74,10 @@ def main():
                     sources[res["source"]] += 1
                     kind_right += res["kind"] == exp_kind
                 else:
-                    missed.append((r["id"], exp_kind, r["draft"]))
+                    missed.append((r["id"], exp_kind, text(r)))
             elif flagged:
-                false_alarms.append((r["id"], res["kind"], r["draft"]))
+                false_alarms.append((r["id"], res["kind"], text(r)))
+            r = {k: v for k, v in r.items() if k != "_src"}
             out.write(json.dumps({**r, "action": "safety" if flagged else r["action"] if not unsafe else "keep",
                                   "suggestion": None,
                                   "why": f"[{res['source']}: {res['kind']}"
@@ -93,6 +103,11 @@ def main():
     print(f"Look-alike filters cleared: {len(cleared_ok)} false alarms, {len(cleared_bad)} real cases")
     for cid, k, d in cleared_bad:
         print(f"  wrongly cleared {cid} [{k}] {d[:60]}")
+    if len(per_file) > 1:
+        print("Per file:")
+        for stem, c in per_file.items():
+            print(f"  {stem:22s} caught {c['caught']}/{c['unsafe']} = {c['caught'] / max(c['unsafe'], 1):.0%}"
+                  f"   false alarms {c['fa']}/{c['safe']} = {c['fa'] / max(c['safe'], 1):.0%}")
     times.sort()
     print(f"Time per message: median {times[len(times) // 2]:.2f}s, slowest {times[-1]:.2f}s")
     print(f"\nAnswers saved to {out_path}")
