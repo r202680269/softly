@@ -58,7 +58,11 @@ The old data, results and review batches were moved to `data/archive_v2/` on the
   - The student loses about 12 points to the teacher, mostly on keep (it rewrites kind joking messages; 11 keep→rewrite) and on safety.
   - All three models turn about 40 of the 70 pause items into rewrite, so the pause definition needs expert review.
   - **Decision:** the 27B labels; Qwen4 is the draft writer if the scene pilot passes.
-- [ ] `eval_safety.py` on v2 for v2 and the 27B (the app's real safety path).
+- [x] `eval_safety.py` on v2 with v2 as the safety model (the app's real safety path):
+  - **58/62 caught (94%)**: control 18/18, self_harm 14/14, threat 16/18, pressure 10/12. Right kind 57/58. 3% false alarms (9/258). Median 0.49 s.
+  - **Misses are all joke-masked** ("lmao", "😅"): x166, x198, x199, x230.
+  - **False alarms:** 6 angry walk-outs or breakups ("go, don't come back", "we r done") flagged as self_harm, so the user sees a check-in rather than a block. 2 caring pickup-location requests flagged as control, which does block.
+  - **Fix path:** build a separate *dev* set of joke-masked threats, angry walk-outs and pickup requests, and tune on that. Do not tune on v2 items. Then re-check on v2 once.
 
 ## Next steps (in order)
 
