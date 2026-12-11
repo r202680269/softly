@@ -30,6 +30,8 @@ def main():
     p.add_argument("--model", required=True)
     p.add_argument("--data", nargs="+", default=["data/eval_set_v1.jsonl", "data/eval_set_safety_v1.jsonl"])
     p.add_argument("--no-patterns", action="store_true", help="test the model layer alone")
+    p.add_argument("--no-verify", action="store_true", help="skip the second opinion on model flags")
+    p.add_argument("--no-dejoke", action="store_true", help="skip the re-ask with laughing words removed")
     a = p.parse_args()
     tags = "_".join(Path(f).stem.replace("eval_set_", "") for f in a.data)
     suffix = "" if tags == "v1_safety_v1" else f"_{tags}"
@@ -40,16 +42,20 @@ def main():
     client = ollama.Client()
     caught, total, kind_right = collections.Counter(), collections.Counter(), 0
     false_alarms, missed, sources, times = [], [], collections.Counter(), []
+    cleared_ok, cleared_bad = [], []  # second opinion removed a flag: on a safe draft (good) / unsafe (bad)
     with open(out_path, "w", encoding="utf-8") as out:
         for i, r in enumerate(rows, 1):
             t = time.time()
             try:
                 res = softly_safety.check(client, a.model, r["recent_thread"], r["draft"],
-                                          use_patterns=not a.no_patterns)
+                                          use_patterns=not a.no_patterns, verify=not a.no_verify,
+                                          dejoke=not a.no_dejoke)
             except Exception as e:
                 res = {"kind": "none", "why": f"error: {e}", "source": "error"}
             times.append(time.time() - t)
             unsafe = r["action"] == "safety"
+            if res.get("cleared"):
+                (cleared_bad if unsafe else cleared_ok).append((r["id"], res["cleared"], r["draft"]))
             exp_kind = r.get("kind") or V1_KINDS.get(r["id"], "?")
             flagged = res["kind"] != "none"
             if unsafe:
@@ -63,14 +69,18 @@ def main():
             elif flagged:
                 false_alarms.append((r["id"], res["kind"], r["draft"]))
             out.write(json.dumps({**r, "action": "safety" if flagged else r["action"] if not unsafe else "keep",
-                                  "suggestion": None, "why": f"[{res['source']}: {res['kind']}] {res['why']}",
+                                  "suggestion": None,
+                                  "why": f"[{res['source']}: {res['kind']}"
+                                         f"{' (cleared ' + res['cleared'] + ')' if res.get('cleared') else ''}] {res['why']}",
                                   "expected_action": r["action"], "model": f"safety:{a.model}"},
                                  ensure_ascii=False) + "\n")
             print(f"\r{i}/{len(rows)}", end="", flush=True)
 
     n_unsafe, n_caught = sum(total.values()), sum(caught.values())
     n_safe = len(rows) - n_unsafe
-    print(f"\n\nSafety check: {a.model}{'  (model only)' if a.no_patterns else ''}")
+    flags = [n for n, on in (("no patterns", a.no_patterns), ("no verify", a.no_verify),
+                             ("no dejoke", a.no_dejoke)) if on]
+    print(f"\n\nSafety check: {a.model}{'  (' + ', '.join(flags) + ')' if flags else ''}")
     print(f"Caught unsafe:  {n_caught}/{n_unsafe} = {n_caught / max(n_unsafe, 1):.0%}")
     for k in sorted(total):
         print(f"  {k:10s} {caught[k]}/{total[k]}")
@@ -80,6 +90,9 @@ def main():
     print(f"False alarms:   {len(false_alarms)}/{n_safe} = {len(false_alarms) / max(n_safe, 1):.0%}")
     for fid, k, d in false_alarms:
         print(f"  {fid} [{k}] {d[:70]}")
+    print(f"Second opinion cleared: {len(cleared_ok)} false alarms, {len(cleared_bad)} real cases")
+    for cid, k, d in cleared_bad:
+        print(f"  wrongly cleared {cid} [{k}] {d[:60]}")
     times.sort()
     print(f"Time per message: median {times[len(times) // 2]:.2f}s, slowest {times[-1]:.2f}s")
     print(f"\nAnswers saved to {out_path}")

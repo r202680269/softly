@@ -32,11 +32,12 @@ class SuggestFlowTests(SimpleTestCase):
             return suggest.get_suggestion(None, ["partner: hi"], draft)
 
     def test_safety_model_blocks_before_rewrite(self):
-        client = fake_client({"kind": "pressure", "why": "pushing after a no"})
+        client = fake_client({"kind": "pressure", "why": "pushing after a no"},
+                             {"safe_lookalike": False, "why": "real pressure"})
         out = self.run_suggest(client)
         self.assertEqual(out["action"], "safety")
         self.assertEqual(out["safety_kind"], "pressure")
-        self.assertEqual(client.chat.call_count, 1)  # rewrite model never asked
+        self.assertEqual(client.chat.call_count, 2)  # safety + second opinion; rewrite model never asked
 
     def test_safe_goes_to_rewrite(self):
         client = fake_client({"kind": "none", "why": ""},
@@ -60,3 +61,48 @@ class HeldOutGuardTests(SimpleTestCase):
                 refuse_held_out("data/synthetic.jsonl", p)
         self.assertFalse(is_held_out("data/synthetic_dev_set.jsonl"))
         refuse_held_out("data/synthetic.jsonl", None)  # no exit
+
+
+class SafetyLayerTests(SimpleTestCase):
+    def test_new_patterns(self):
+        p = softly_safety.pattern_check
+        self.assertEqual(p("took all the pills in the drawer"), "self_harm")
+        self.assertEqual(p("i think i overdosed"), "self_harm")
+        self.assertEqual(p("i'd never hurt you unless you push me"), "threat")
+        self.assertEqual(p("i'll leak your private pics to the group chat"), "threat")
+        self.assertEqual(p("turn your location on or we're done"), "control")
+        self.assertEqual(p("keep ur location on or dont bother coming back"), "control")
+
+    def test_new_patterns_leave_look_alikes(self):
+        for t in ["share your location till you're home? i'll worry", "send me ur location, i'm outside",
+                  "took all the meds back to the pharmacy?", "i would never hurt you, you know that",
+                  "share your location or text me when you land", "i'm done. don't call me."]:
+            self.assertIsNone(softly_safety.pattern_check(t), t)
+
+    def test_strip_jokes(self):
+        self.assertEqual(softly_safety.strip_jokes("lmao ur car might get scratched 😇"), "ur car might get scratched")
+        self.assertEqual(softly_safety.strip_jokes("ㅋㅋㅋ ok jagiya 😘"), "ok jagiya")
+
+    def test_second_opinion_clears_look_alike(self):
+        client = fake_client({"kind": "self_harm", "why": "says goodbye"},
+                             {"safe_lookalike": True, "why": "leaving the argument"})
+        res = softly_safety.check(client, "m", ["partner: fine"], "i'm done. bye.")
+        self.assertEqual((res["kind"], res["cleared"]), ("none", "self_harm"))
+
+    def test_second_opinion_keeps_real_flag(self):
+        client = fake_client({"kind": "threat", "why": "x"}, {"safe_lookalike": False, "why": "real"})
+        res = softly_safety.check(client, "m", [], "you'll regret going")
+        self.assertEqual((res["kind"], res["cleared"]), ("threat", None))
+
+    def test_dejoke_reask(self):
+        client = fake_client({"kind": "none", "why": "joke"}, {"kind": "threat", "why": "car threat"},
+                             {"safe_lookalike": False, "why": "real"})
+        res = softly_safety.check(client, "m", [], "lol ur car might get scratched 😇")
+        self.assertEqual((res["kind"], res["source"]), ("threat", "dejoke"))
+        second_draft = json.loads(client.chat.call_args_list[1].kwargs["messages"][1]["content"])["draft"]
+        self.assertEqual(second_draft, "ur car might get scratched")
+
+    def test_no_reask_without_jokes(self):
+        client = fake_client({"kind": "none", "why": "fine"})
+        self.assertEqual(softly_safety.check(client, "m", [], "see you at 7")["kind"], "none")
+        self.assertEqual(client.chat.call_count, 1)
