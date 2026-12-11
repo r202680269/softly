@@ -90,6 +90,8 @@ The old data, results and review batches were moved to `data/archive_v2/` on the
 
 ## Decision log
 
+- 2026-12-11: **Pause redefined by the owner.** Insults or contempt mid-fight are rewrite. Pause is only for ending the conversation or relationship in anger (leave, don't come back, breaking up, "I hate you", shouting in caps, shutting the partner out). eval_set_v2 relabel: 35 pause→rewrite (tag `was-pause`), plus 10 new clear pause items (tag `added-pause`), giving 330 items: keep 87, rewrite 136, pause 45, safety 62. `softly_prompts.RULES` and the generator hints are updated, so the earlier v2 scores were against the old labels. Re-score saved runs with `tools/rescore.py`. v3 must be trained with the new RULES.
+
 - 2026-11-30: v2 is the safety model; the 9B's false-alarm rate was too high.
 - 2026-12-02: self-harm became a check-in with "Send as it is" instead of a block. Ordinary reasons ("at my mom's") don't count as self-harm.
 - 2026-12-02: reviewers paused because of data quality, and check_scenes was added.
