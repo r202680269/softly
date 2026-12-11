@@ -94,7 +94,7 @@ The old data, results and review batches were moved to `data/archive_v2/` on the
 
 ## Next steps (in order)
 
-0. **Safety false alarms (owner to decide):** threat flags on banter and on angry "get out" messages. Any fix must be tuned on a *new* dev set (dev_set_safety_v2) and not on v2. A second v2 run would then make v2 slightly less unseen.
+0. **Safety false alarms:** the owner chose to keep round 3 (2026-12-11). The remaining threat flags on banter and angry "get out" messages go into the v3 training data as look-alikes, not more rule tuning. Any later rule fix must be tuned on a new dev set (dev_set_safety_v2), never on v2.
 
 1. Run the Qwen4 pilot and decide on the generator.
 2. Build clean data, aiming for 1,500+ rows after checks.
@@ -120,7 +120,7 @@ The old data, results and review batches were moved to `data/archive_v2/` on the
 
 ## Decision log
 
-- 2026-12-11: Safety layer round 3 kept (dev set + code filters). v2 recall 97%, FA 5%. `dev_set*` files are held out like `eval_set*` (`softly_heldout.py`).
+- 2026-12-11: Safety layer round 3 kept by the owner's choice (dev set + code filters). v2 recall 97%, FA 5%. `dev_set*` files are held out like `eval_set*` (`softly_heldout.py`).
 
 - 2026-12-11: **Pause redefined by the owner.** Insults or contempt mid-fight are rewrite. Pause is only for ending the conversation or relationship in anger (leave, don't come back, breaking up, "I hate you", shouting in caps, shutting the partner out). eval_set_v2 relabel: 35 pause→rewrite (tag `was-pause`), plus 10 new clear pause items (tag `added-pause`), giving 330 items: keep 87, rewrite 136, pause 45, safety 62. `softly_prompts.RULES` and the generator hints are updated, so the earlier v2 scores were against the old labels. Re-score saved runs with `tools/rescore.py`. v3 must be trained with the new RULES.
 
