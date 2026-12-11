@@ -58,6 +58,11 @@ The old data, results and review batches were moved to `data/archive_v2/` on the
   - The student loses about 12 points to the teacher, mostly on keep (it rewrites kind joking messages; 11 keep→rewrite) and on safety.
   - All three models turned about 40 of the 70 pause items into rewrite. Resolved by the owner's pause redefinition (see the decision log), so these numbers use the old labels.
   - **Decision:** the 27B labels; Qwen4 is the draft writer if the scene pilot passes.
+  - **Re-scored with the new pause labels** (`rescore.py`, the 320 shared items):
+    - 27B: 88% overall, pause 24/35 = 69%, safety 71%.
+    - v2: 78% overall, pause 20/35 = 57%, safety 42%, keep 86%.
+    - Qwen4's result file only had 164 rows (a partial run): 89% on those, pause 9/13, safety 22/34. It needs a full re-run.
+    - **Remaining gaps for v3:** v2 over-rewrites kind jokes (keep 86%), and main-prompt safety is weak. The safety layer covers that at 94%.
 - [x] `eval_safety.py` on v2 with v2 as the safety model (the app's real safety path):
   - **58/62 caught (94%)**: control 18/18, self_harm 14/14, threat 16/18, pressure 10/12. Right kind 57/58. 3% false alarms (9/258). Median 0.49 s.
   - **Misses are all joke-masked** ("lmao", "😅"): x166, x198, x199, x230.
