@@ -38,6 +38,7 @@ The old data, results and review batches were moved to `data/archive_v2/` on the
 - [ ] **Qwen4 pilot** (`qwen4:35b-a3b`) to see if it generates better data:
   - [ ] `evaluate.py` on v1 and v2 (compare with the 27B)
   - [ ] Generate 60 rows: `generate_data.py --couples 15 --per-couple 4 --draft-model qwen4:35b-a3b --label-model qwen4:35b-a3b --out data/pilot_qwen4.jsonl`
+  - Owner's choice (2026-12-11): Qwen4 does both drafts and labels in the pilot; the 27B is the judge (rule 8). Full run if it passes: about 2,500 rows (625 couples x 4) to keep 1,500+ after checks.
   - [ ] Judge them with the 27B: `check_scenes.py data/pilot_qwen4.jsonl --model qwen3.8:27b --fix-style`
   - **Decision:** if 60% or more are clean (old data: about 31%), regenerate everything with Qwen4. If not, fix the generation prompts. If scenes improve but labels get worse, use Qwen4 for drafts and the 27B for labels.
 - [x] `eval_set_v2.jsonl` (320 items) added and run on three models (main prompt only, no safety layer):
@@ -119,6 +120,8 @@ The old data, results and review batches were moved to `data/archive_v2/` on the
 - Future ideas: investor pitch deck, Hugging Face model card, blog post, Cambridge Digital Minds Fellowship application (deadline 31 Jan 2027).
 
 ## Decision log
+
+- 2026-12-11: Owner chose qwen4:35b-a3b for both drafts and labels (pilot first), replacing "27B labels". The 27B stays as the judge.
 
 - 2026-12-11: Safety layer round 3 kept by the owner's choice (dev set + code filters). v2 recall 97%, FA 5%. `dev_set*` files are held out like `eval_set*` (`softly_heldout.py`).
 
