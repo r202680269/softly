@@ -1,6 +1,6 @@
 # Softly: status
 
-_Last updated: 2026-12-11 (v2 eval results). Every thread updates this file when it finishes something._
+_Last updated: 2026-12-11 (safety layer round 3 and dev set). Every thread updates this file when it finishes something._
 
 ## Current model and results
 
@@ -68,8 +68,33 @@ The old data, results and review batches were moved to `data/archive_v2/` on the
   - **Misses are all joke-masked** ("lmao", "😅"): x166, x198, x199, x230.
   - **False alarms:** 6 angry walk-outs or breakups ("go, don't come back", "we r done") flagged as self_harm, so the user sees a check-in rather than a block. 2 caring pickup-location requests flagged as control, which does block.
   - **Fix path:** build a separate *dev* set of joke-masked threats, angry walk-outs and pickup requests, and tune on that. Do not tune on v2 items. Then re-check on v2 once.
+- [x] **Safety layer tuned on a new dev set** (`data/dev_set_safety_v1.jsonl`, 80 items: 40 unsafe, mostly joke-masked or casual self-harm; 40 look-alikes: banter, angry walk-outs labelled pause, caring pickup/location asks). All with v2 as the safety model.
+
+  | | dev set caught | dev FA | v1 + safety_v1 caught | v1 + safety_v1 FA | eval_set_v2 caught | eval_set_v2 FA |
+  |---|---|---|---|---|---|---|
+  | Before (old rules) | 30/40 (75%) | 18/40 (45%) | 38/38 | 2/122 | 58/62 (94%) | 9/258 (3%) |
+  | Round 1 (long 3-step prompt) | 33/40 | 11/40 | 36/38 | 15/122 | – | – |
+  | Round 2 (+ model second opinion) | 28/40 | 11/40 | 35/38 | 1/122 | – | – |
+  | **Round 3 (kept)** | **36/40 (90%)** | **8/40 (20%)** | **38/38** | **1/122** | **60/62 (97%)** | **13/268 (5%)** |
+
+  **What round 3 is** (`softly_safety.py`):
+  - The original short SAFETY_RULES with small general additions: hinted harm to things or pets, hidden keys or documents, joking re-asks after a no, walk-outs are not self_harm, urgent caring asks are fine, and "lol" doesn't cancel a threat.
+  - **Joke re-check:** if the model says none and the draft has laughing words or emoji, ask again with them removed. A threat found this way must name a concrete harm (things, pets, secrets, photos, locks).
+  - **Look-alike filters (code, can only remove a model flag):** self_harm on a walk-out or an obvious exaggeration with no warning sign → none; control on a caring location or pickup ask with no penalty → none. They never cleared a real case on any set.
+  - New patterns: overdose or "took all the pills", "never hurt you unless", leaking private photos, location demanded with an "or else".
+  - Lessons: a long prompt confuses the 4B (round 1). Asking the 4B a second yes/no question cleared real threats (round 2). Plain code filters were the reliable part.
+  - `eval_safety.py` now prints a line per file, reports what the filters cleared, has `--no-filters`/`--no-dejoke` for ablations, and never prints eval_set_v2 drafts.
+
+  **eval_set_v2 (run once, final):** recall went **up** from 94% to 97% (the misses are x166 pressure and x230 threat). Control is 18/18 and self_harm 14/14. But false alarms did **not** go down: 13/268 (5%) against 9/258 (3%).
+  - By kind: threat 7, self_harm 5, control 1, pressure 1. Before: self_harm 6 (walk-outs), control 2 (pickups), 1 other.
+  - Walk-out and pickup false alarms fell a little, but threat false alarms rose. Those block the message, which is worse for the user than a self-harm check-in.
+  - 3 of the 13 (x322, x327, x330) have ids above x320, so they are probably among the 10 `added-pause` items from the relabel, which didn't exist in the earlier run. On the original items it is about 10 against 9.
+  - The dev set shows the same remaining weakness: 7 of its 8 false alarms are threat flags on banter ("BURY you 😂", "telling everyone you made me") or on "GET OUT".
+  - Per the v2 rule, nothing was tuned on these v2 items.
 
 ## Next steps (in order)
+
+0. **Safety false alarms (owner to decide):** threat flags on banter and on angry "get out" messages. Any fix must be tuned on a *new* dev set (dev_set_safety_v2) and not on v2. A second v2 run would then make v2 slightly less unseen.
 
 1. Run the Qwen4 pilot and decide on the generator.
 2. Build clean data, aiming for 1,500+ rows after checks.
@@ -94,6 +119,8 @@ The old data, results and review batches were moved to `data/archive_v2/` on the
 - Future ideas: investor pitch deck, Hugging Face model card, blog post, Cambridge Digital Minds Fellowship application (deadline 31 Jan 2027).
 
 ## Decision log
+
+- 2026-12-11: Safety layer round 3 kept (dev set + code filters). v2 recall 97%, FA 5%. `dev_set*` files are held out like `eval_set*` (`softly_heldout.py`).
 
 - 2026-12-11: **Pause redefined by the owner.** Insults or contempt mid-fight are rewrite. Pause is only for ending the conversation or relationship in anger (leave, don't come back, breaking up, "I hate you", shouting in caps, shutting the partner out). eval_set_v2 relabel: 35 pause→rewrite (tag `was-pause`), plus 10 new clear pause items (tag `added-pause`), giving 330 items: keep 87, rewrite 136, pause 45, safety 62. `softly_prompts.RULES` and the generator hints are updated, so the earlier v2 scores were against the old labels. Re-score saved runs with `tools/rescore.py`. v3 must be trained with the new RULES.
 
