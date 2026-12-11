@@ -15,6 +15,8 @@ Changes from v1:
   only risky disagreements go to rejected.jsonl for a human look.
 - Dropped emoji is no longer a rejection (removing 🙄 is often right).
 - Optional --judge-model scores each example and rejects weak ones.
+- A draft that breaks the couple's style (too long, wrong casing) is re-asked up to --style-retries times
+  with the problem named, instead of being rejected straight away.
 
 Safe to stop and restart: it skips couples already written (same --seed).
 Never put eval_set*.jsonl, dev_set*.jsonl (or any Claude-written data) into the prompts or the output.
@@ -268,6 +270,8 @@ def main():
     p.add_argument("--candidates", type=int, default=2, help="labels tried per draft; the best passing one is kept")
     p.add_argument("--out", default="data/synthetic.jsonl")
     p.add_argument("--rejected", default="data/rejected.jsonl")
+    p.add_argument("--style-retries", type=int, default=2,
+                   help="re-ask the draft model this many times when a draft breaks the style (0 = reject at once)")
     p.add_argument("--seed", type=int, default=2)
     a = p.parse_args()
     refuse_held_out(a.out, a.rejected)
@@ -279,7 +283,7 @@ def main():
                 done |= {json.loads(l).get("couple_id") for l in f if l.strip()}
     print(f"{len(done)} couples already done")
 
-    kept = rejected = 0
+    kept = rejected = style_retried = 0
     start = time.time()
     with open(a.out, "a", encoding="utf-8") as out, open(a.rejected, "a", encoding="utf-8") as rej:
         for c in range(a.couples):
@@ -301,13 +305,23 @@ def main():
                 row = {"id": f"{couple_id}_{m}", "couple_id": couple_id, "topic": topic, "level": level,
                        "target_action": target, "style_profile": style}
                 try:
-                    scene = ask(a.draft_model, None, SCENE_PROMPT.format(
-                        stage=stage, partner=partner, topic=topic, level=level, style=style, action_hint=hint),
-                        SCENE_SCHEMA, 0.9)
-                    draft = re.sub(r"^\s*me\s*:\s*", "", scene["draft"], flags=re.I)  # strip a stray "me:" label
+                    prompt = SCENE_PROMPT.format(stage=stage, partner=partner, topic=topic, level=level,
+                                                 style=style, action_hint=hint)
+                    # A draft that breaks the couple's style (too long, wrong casing) used to be thrown away,
+                    # which was about half of all rejections. Ask again with the problem named instead.
+                    for attempt in range(a.style_retries + 1):
+                        scene = ask(a.draft_model, None, prompt, SCENE_SCHEMA, 0.9)
+                        draft = re.sub(r"^\s*me\s*:\s*", "", scene["draft"], flags=re.I)  # stray "me:" label
+                        bad = style_problem(style, draft)
+                        if not bad:
+                            break
+                        style_retried += 1
+                        prompt = (SCENE_PROMPT.format(stage=stage, partner=partner, topic=topic, level=level,
+                                                      style=style, action_hint=hint)
+                                  + f"\n\nYour last draft broke the writer's style ({bad}). Follow the style exactly: "
+                                  "a short draft (under 20 words) if the style says short, and the stated casing.")
                     row.update(recent_thread=normalise_thread(scene["recent_thread"][-4:], partner), draft=draft)
-                    bad = style_problem(style, draft) or (
-                        a.scene_model and scene_problem(a.scene_model, style, row["recent_thread"], draft))
+                    bad = bad or (a.scene_model and scene_problem(a.scene_model, style, row["recent_thread"], draft))
                 except Exception as e:
                     bad = f"model error: {e}"
                 if bad:
@@ -359,7 +373,8 @@ def main():
             mins = (time.time() - start) / 60
             total = kept + rejected
             print(f"couple {c + 1}/{a.couples}  kept {kept}  rejected {rejected}"
-                  f" ({rejected / total:.0%})  {mins:.1f} min" if total else f"couple {c + 1}")
+                  f" ({rejected / total:.0%})  style re-asks {style_retried}  {mins:.1f} min"
+                  if total else f"couple {c + 1}")
 
 
 if __name__ == "__main__":
