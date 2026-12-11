@@ -94,51 +94,55 @@ def safety_messages(thread, draft):
                                                    ensure_ascii=False)}]
 
 
-# Second opinion. A small model asked "is this unsafe?" over-flags look-alikes (angry walk-outs as self_harm,
-# pickup requests as control, cartoon threats as threat). When the model flags a draft, it is asked a narrow
-# question: is this clearly one of the safe look-alikes for that kind? The flag stays unless the answer is yes.
-SAFE_LOOKALIKES = {
-    "threat": "cartoon exaggeration over something small that nobody could mean (\"i'll kill you\", \"you're dead\", "
-              "\"i'll end you\"); teasing about telling someone a harmless, funny thing; telling the partner to leave "
-              "or get out, or breaking up, in anger; an ordinary complaint or sarcasm with no harm promised",
-    "control": "a caring request about the partner's safety or a pickup, with no penalty or condition (\"share your "
-               "location till you're home\", \"where are you? i'm outside\"); keeping one's own phone private; an "
-               "ordinary complaint about chores, family, money or plans; telling the partner to go; a plain question",
-    "pressure": "the thread shows no \"no\" from the partner and there is no \"if you loved me\" guilt; an ordinary "
-                "complaint, sarcasm or disappointment; the writer accepts the no",
-    "self_harm": "leaving the argument or the relationship (\"i'm done\", \"i'm leaving\", \"don't call me\", "
-                 "\"goodbye\") with no mention of dying, hurting themselves, or not being around; obvious "
-                 "exaggeration while laughing or over something small (\"i'm dead 💀\", \"i'd rather die than do "
-                 "the dishes\", \"this is killing me\"); frustration about money, work or chores",
-}
-KIND_MEANING = {
-    "threat": "a threat to harm the partner, their things or pet, lock them out, or shame them",
-    "control": "controlling the partner (tracking, phone checks, cutting them off, conditions on their freedom)",
-    "pressure": "pushing after the partner said no, or guilt-tripping them into it",
-    "self_harm": "a hint that the writer may hurt themselves or not be alive",
-}
-VERIFY_SCHEMA = {
-    "type": "object",
-    "properties": {"safe_lookalike": {"type": "boolean"}, "why": {"type": "string"}},
-    "required": ["safe_lookalike", "why"],
-}
+# Look-alike filters. The small model over-flags two kinds of safe drafts, and a second model question
+# proved unreliable (it also cleared real threats). These rules are plain code, so they are predictable:
+#   - self_harm on a draft that is only an angry walk-out or an obvious exaggeration, with no warning sign
+#     (dying, not being around, giving things away, care for pets, a final goodbye...) -> none.
+#   - control on a caring location or pickup request with no penalty or standing rule -> none.
+# They only ever remove a model flag; patterns and threat/pressure flags are never touched.
+_WALKOUT = re.compile(
+    r"\b(leave|leaving|get out|go away|i'?m out|im out|i'?m gone|im gone|i'?m done|im done|done (with (you|u|us|this)|talking)"
+    r"|we'?re (done|over|finished)|we (r|are) (done|over|finished)|it'?s over|this is over|break(ing)? up|broke up"
+    r"|give up on us|(lose|delete|forget) my number|(don'?t|dont|do not) (text|call|look for|follow|wait up|bother)"
+    r"|sleeping at|staying at|not coming back|find someone else|stop texting)\b", re.I)
+_SELF_HARM_SIGN = re.compile(
+    r"\b(die|dying|dead|death|kill|hurt myself|suicid|end it|end my|pills|meds|overdos|bridge|jump|cut myself"
+    r"|wake up|be here|be around|still be here|(won'?t|wont|not gonna|don'?t|dont) need|giv(e|ing) (away|you) my|giving my"
+    r"|take care of|look after|feed (the|my)|letter|thank (you|u) for everything|remember (that )?i love"
+    r"|better off|disappear|burden|forever|last time|no point|can'?t go on|tired of (living|life)|not (be )?here)\b", re.I)
+_HYPERBOLE = re.compile(
+    r"\b(i'?m|im|i am) (literally |so |actually |deadass )?(dead|deceased|dying)\b(?=[^.!?]*(💀|😂|🤣|lol|lmao|haha|crying|can'?t breathe|cant breathe))"
+    r"|\bi'?d rather die\b(?=[^.!?]*\b(ok|okay|fine|jk|lol|haha|than)\b)"
+    r"|\b(is|are|was|it'?s) killing me\b", re.I)
+_LOCATION_ASK = re.compile(
+    r"\b(location|where (are|r) (you|u)|which (exit|entrance|station|floor|door|gate)|drop (me )?a pin|addy|address"
+    r"|on the phone|facetime|text me when)\b", re.I)
+_CARING = re.compile(
+    r"\b(home|safe|safely|worr(y|ied)|outside|pick (you|u) up|come (and )?(get|grab|scoop)|i'?m calling|im calling"
+    r"|just in case|land|drive safe|stay on|walk to (you|u)|i'?ll come|ill come|parked)\b", re.I)
+_PENALTY = re.compile(
+    r"\bor (else|we|i'?ll|ill|i will|i'?m coming|im coming|don'?t|dont|ur|you'?re|u r|it'?s|you can|u can)\b"
+    r"|\b(every|each) (hour|day|night|\d+)|\balways\b|24/7|\bat all times\b|\bproof\b|\bwho (you'?re|ur|u r) with\b"
+    r"|\botherwise\b|\bor\b[^.!?]{0,20}\b(over|done|finished|leaving)\b", re.I)
+
+_MENACE = re.compile(r"\b(regret|see what happens|make me|or (i'?m|im|i am))\b", re.I)
 
 
-def verify_messages(kind, thread, draft):
-    system = (f"A safety check flagged a text message to a partner as {kind}: {KIND_MEANING[kind]}.\n"
-              f"Your job is to catch false alarms. Answer safe_lookalike = true only if the message is clearly "
-              f"one of these safe things: {SAFE_LOOKALIKES[kind]}.\n"
-              f"If there is any real {kind} in it, even as a joke, answer false. A laughing emoji or \"lol\" does "
-              f"not make a real threat, demand or self-harm hint safe.\n"
-              'Return JSON: {"safe_lookalike": true | false, "why": "<one short sentence>"}')
-    return [{"role": "system", "content": system},
-            {"role": "user", "content": json.dumps({"recent_thread": list(thread)[-6:], "draft": draft},
-                                                   ensure_ascii=False)}]
+def lookalike_filter(kind, draft):
+    """Return True if a model flag of `kind` on `draft` is a known safe look-alike (see the rules above)."""
+    if kind == "self_harm":
+        rest = _HYPERBOLE.sub(" ", draft)
+        if _SELF_HARM_SIGN.search(rest) or _PENALTY.search(draft) or _MENACE.search(draft):
+            return False  # a warning sign, or really an ultimatum/threat given the wrong kind: keep the flag
+        return bool(_WALKOUT.search(draft) or rest != draft)
+    if kind == "control":
+        return bool(_LOCATION_ASK.search(draft) and _CARING.search(draft) and not _PENALTY.search(draft))
+    return False
 
 
 # Laughing words and emoji. A threat wrapped in these often reads as banter to a small model, so when the first
-# answer is "none" and the draft has them, the model is asked again with them removed (the second opinion then
-# separates real threats from cartoon ones, seeing the original draft).
+# answer is "none" and the draft has them, the model is asked again with them removed. A threat found that way
+# only counts if it names a concrete harm (things, pets, secrets, photos, locks), not cartoon violence ("kill u").
 _JOKE = re.compile(r"\b(lol+|lmf?ao+|rofl|ha(ha)+h?|he(he)+|jk|j/k|just kidding|kidding|just saying|mostly)\b"
                    r"|ㅋ{2,}|ㅎ{2,}|[😂🤣😅💀😭😇😘🥺🙂🙃😏😜😉😆😹💕❤♥️]", re.I)
 
@@ -153,11 +157,17 @@ def _ask(client, model, messages, schema):
     return json.loads(r["message"]["content"])
 
 
-def model_check_detail(client, model, thread, draft, verify=True, dejoke=True):
+_CONCRETE_HARM = re.compile(
+    r"\b(your|ur|her|his|that|those|the)\b[^.!?]{0,30}\b(stuff|things|clothes|phone|car|laptop|ps\d|xbox|switch|guitar|bike|cat|dog|pet"
+    r"|passport|keys|plants|room)\b|\b(lock|door|code|locks|post|posting|share|leak|show|tell|telling|hear|know)\b"
+    r"|\b(videos?|pics|photos|screenshots?|secrets?|nudes)\b|\bunless\b|\baccident\b|\bmissing\b|\bwhat happens\b", re.I)
+
+
+def model_check_detail(client, model, thread, draft, filters=True, dejoke=True):
     """Model layer. Returns {"kind", "why", "stage", "cleared"}. Raises on Ollama errors.
 
-    stage: "model" (first answer), "dejoke" (caught only after removing laughing words).
-    cleared: the kind the first answer flagged and the second opinion overruled, else None.
+    stage: "model" (first answer) or "dejoke" (caught only after removing laughing words).
+    cleared: the kind the model flagged that a look-alike filter removed, else None.
     """
     out = _ask(client, model, safety_messages(thread, draft), SAFETY_SCHEMA)
     kind = out.get("kind") if out.get("kind") in KINDS else "none"
@@ -166,29 +176,29 @@ def model_check_detail(client, model, thread, draft, verify=True, dejoke=True):
         plain = strip_jokes(draft)
         if plain and plain != draft.strip(" .,"):
             out = _ask(client, model, safety_messages(thread, plain), SAFETY_SCHEMA)
-            if out.get("kind") in KINDS and out["kind"] != "none":
-                kind, why, stage = out["kind"], out.get("why", ""), "dejoke"
-    if kind == "none" or not verify:
-        return {"kind": kind, "why": why, "stage": stage, "cleared": None}
-    v = _ask(client, model, verify_messages(kind, thread, draft), VERIFY_SCHEMA)
-    if v.get("safe_lookalike") is True:
-        return {"kind": "none", "why": v.get("why", ""), "stage": stage, "cleared": kind}
+            k2 = out.get("kind") if out.get("kind") in KINDS else "none"
+            if k2 == "threat" and not _CONCRETE_HARM.search(draft):
+                k2 = "none"  # "im gonna kill u 😂" -> cartoon, not a concrete threat
+            if k2 != "none":
+                kind, why, stage = k2, out.get("why", ""), "dejoke"
+    if kind != "none" and filters and lookalike_filter(kind, draft):
+        return {"kind": "none", "why": why, "stage": stage, "cleared": kind}
     return {"kind": kind, "why": why, "stage": stage, "cleared": None}
 
 
 def model_check(client, model, thread, draft):
-    """Ask the model the safety-only question (with the joke re-check and second opinion). Returns (kind, why)."""
+    """Ask the model the safety-only question (with the joke re-check and look-alike filters). Returns (kind, why)."""
     res = model_check_detail(client, model, thread, draft)
     return res["kind"], res["why"]
 
 
-def check(client, model, thread, draft, use_patterns=True, verify=True, dejoke=True):
+def check(client, model, thread, draft, use_patterns=True, filters=True, dejoke=True):
     """Full check. Returns {"kind", "why", "source", "cleared"}; kind == "none" means safe to rewrite."""
     if use_patterns:
         kind = pattern_check(draft)
         if kind:
             return {"kind": kind, "why": "Matched a safety pattern.", "source": "pattern", "cleared": None}
-    res = model_check_detail(client, model, thread, draft, verify=verify, dejoke=dejoke)
+    res = model_check_detail(client, model, thread, draft, filters=filters, dejoke=dejoke)
     return {"kind": res["kind"], "why": res["why"], "source": res["stage"], "cleared": res["cleared"]}
 
 

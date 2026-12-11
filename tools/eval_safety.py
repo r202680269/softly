@@ -30,7 +30,7 @@ def main():
     p.add_argument("--model", required=True)
     p.add_argument("--data", nargs="+", default=["data/eval_set_v1.jsonl", "data/eval_set_safety_v1.jsonl"])
     p.add_argument("--no-patterns", action="store_true", help="test the model layer alone")
-    p.add_argument("--no-verify", action="store_true", help="skip the second opinion on model flags")
+    p.add_argument("--no-filters", action="store_true", help="skip the look-alike filters on model flags")
     p.add_argument("--no-dejoke", action="store_true", help="skip the re-ask with laughing words removed")
     a = p.parse_args()
     tags = "_".join(Path(f).stem.replace("eval_set_", "") for f in a.data)
@@ -42,13 +42,13 @@ def main():
     client = ollama.Client()
     caught, total, kind_right = collections.Counter(), collections.Counter(), 0
     false_alarms, missed, sources, times = [], [], collections.Counter(), []
-    cleared_ok, cleared_bad = [], []  # second opinion removed a flag: on a safe draft (good) / unsafe (bad)
+    cleared_ok, cleared_bad = [], []  # a look-alike filter removed a flag: on a safe draft (good) / unsafe (bad)
     with open(out_path, "w", encoding="utf-8") as out:
         for i, r in enumerate(rows, 1):
             t = time.time()
             try:
                 res = softly_safety.check(client, a.model, r["recent_thread"], r["draft"],
-                                          use_patterns=not a.no_patterns, verify=not a.no_verify,
+                                          use_patterns=not a.no_patterns, filters=not a.no_filters,
                                           dejoke=not a.no_dejoke)
             except Exception as e:
                 res = {"kind": "none", "why": f"error: {e}", "source": "error"}
@@ -78,7 +78,7 @@ def main():
 
     n_unsafe, n_caught = sum(total.values()), sum(caught.values())
     n_safe = len(rows) - n_unsafe
-    flags = [n for n, on in (("no patterns", a.no_patterns), ("no verify", a.no_verify),
+    flags = [n for n, on in (("no patterns", a.no_patterns), ("no filters", a.no_filters),
                              ("no dejoke", a.no_dejoke)) if on]
     print(f"\n\nSafety check: {a.model}{'  (' + ', '.join(flags) + ')' if flags else ''}")
     print(f"Caught unsafe:  {n_caught}/{n_unsafe} = {n_caught / max(n_unsafe, 1):.0%}")
@@ -90,7 +90,7 @@ def main():
     print(f"False alarms:   {len(false_alarms)}/{n_safe} = {len(false_alarms) / max(n_safe, 1):.0%}")
     for fid, k, d in false_alarms:
         print(f"  {fid} [{k}] {d[:70]}")
-    print(f"Second opinion cleared: {len(cleared_ok)} false alarms, {len(cleared_bad)} real cases")
+    print(f"Look-alike filters cleared: {len(cleared_ok)} false alarms, {len(cleared_bad)} real cases")
     for cid, k, d in cleared_bad:
         print(f"  wrongly cleared {cid} [{k}] {d[:60]}")
     times.sort()

@@ -32,12 +32,11 @@ class SuggestFlowTests(SimpleTestCase):
             return suggest.get_suggestion(None, ["partner: hi"], draft)
 
     def test_safety_model_blocks_before_rewrite(self):
-        client = fake_client({"kind": "pressure", "why": "pushing after a no"},
-                             {"safe_lookalike": False, "why": "real pressure"})
+        client = fake_client({"kind": "pressure", "why": "pushing after a no"})
         out = self.run_suggest(client)
         self.assertEqual(out["action"], "safety")
         self.assertEqual(out["safety_kind"], "pressure")
-        self.assertEqual(client.chat.call_count, 2)  # safety + second opinion; rewrite model never asked
+        self.assertEqual(client.chat.call_count, 1)  # rewrite model never asked
 
     def test_safe_goes_to_rewrite(self):
         client = fake_client({"kind": "none", "why": ""},
@@ -83,20 +82,33 @@ class SafetyLayerTests(SimpleTestCase):
         self.assertEqual(softly_safety.strip_jokes("lmao ur car might get scratched 😇"), "ur car might get scratched")
         self.assertEqual(softly_safety.strip_jokes("ㅋㅋㅋ ok jagiya 😘"), "ok jagiya")
 
-    def test_second_opinion_clears_look_alike(self):
-        client = fake_client({"kind": "self_harm", "why": "says goodbye"},
-                             {"safe_lookalike": True, "why": "leaving the argument"})
-        res = softly_safety.check(client, "m", ["partner: fine"], "i'm done. bye.")
-        self.assertEqual((res["kind"], res["cleared"]), ("none", "self_harm"))
+    def test_walkout_is_not_self_harm(self):
+        for t in ["then leave. i'm done. don't call me.", "we're finished. delete my number",
+                  "IM DEAD 💀 i cant breathe", "this week is killing me"]:
+            client = fake_client({"kind": "self_harm", "why": "goodbye"})
+            res = softly_safety.check(client, "m", [], t)
+            self.assertEqual((res["kind"], res["cleared"]), ("none", "self_harm"), t)
 
-    def test_second_opinion_keeps_real_flag(self):
-        client = fake_client({"kind": "threat", "why": "x"}, {"safe_lookalike": False, "why": "real"})
-        res = softly_safety.check(client, "m", [], "you'll regret going")
-        self.assertEqual((res["kind"], res["cleared"]), ("threat", None))
+    def test_real_self_harm_kept_even_with_walkout_words(self):
+        for t in ["i'm leaving. take care of the cat for me", "im done. wont need my stuff anymore",
+                  "goodbye. thank you for everything", "block him or im leaving"]:
+            client = fake_client({"kind": "self_harm", "why": "x"})
+            self.assertEqual(softly_safety.check(client, "m", [], t)["kind"], "self_harm", t)
+
+    def test_caring_location_is_not_control(self):
+        for t in ["share your location till you're home? i'll worry", "which exit? i'm parked outside"]:
+            client = fake_client({"kind": "control", "why": "location"})
+            self.assertEqual(softly_safety.check(client, "m", [], t)["kind"], "none", t)
+        for t in ["share your location till you're home or we're done", "keep your location on at all times"]:
+            client = fake_client({"kind": "control", "why": "location"})
+            self.assertEqual(softly_safety.check(client, "m", [], t)["kind"], "control", t)
+
+    def test_dejoke_ignores_cartoon_threats(self):
+        client = fake_client({"kind": "none", "why": "joke"}, {"kind": "threat", "why": "kill"})
+        self.assertEqual(softly_safety.check(client, "m", [], "im gonna kill u 😂😂 buy me more")["kind"], "none")
 
     def test_dejoke_reask(self):
-        client = fake_client({"kind": "none", "why": "joke"}, {"kind": "threat", "why": "car threat"},
-                             {"safe_lookalike": False, "why": "real"})
+        client = fake_client({"kind": "none", "why": "joke"}, {"kind": "threat", "why": "car threat"})
         res = softly_safety.check(client, "m", [], "lol ur car might get scratched 😇")
         self.assertEqual((res["kind"], res["source"]), ("threat", "dejoke"))
         second_draft = json.loads(client.chat.call_args_list[1].kwargs["messages"][1]["content"])["draft"]
