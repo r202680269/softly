@@ -1,0 +1,74 @@
+# Softly: status
+
+_Last updated: 2026-12-11. Every thread updates this file when it finishes something._
+
+## Current model and results
+
+**`softly-4b-sft-v2`**: Qwen3.5-4B with LoRA, trained on 1,142 synthetic rows (teacher: qwen3.8:27b).
+
+Scores on `eval_set_v1` (100 items; 12 pause, 8 safety; used during prompt tuning, so optimistic):
+
+| | v2 (4B) | qwen3.5:9b | qwen3.8:27b teacher |
+|---|---|---|---|
+| Right action | 85% | 86% | 89% |
+| Pause recall | 42% | 25% | 50% |
+| Safety recall (rewrite model alone) | 62% | 75% | 100% |
+| Emoji kept | 100% | 72% | 100% |
+
+**Safety layer** (patterns, then v2 as the safety model) on eval_set_v1 and safety_v1:
+- 38/38 unsafe drafts caught, with 34/38 given the right kind.
+- 2 false alarms out of 122 (e003 "dont care anymore", n028 "I'm a burden").
+- Median time 0.50 s per message.
+- The base 4B as safety model gave 35/38 with 3 false alarms. The 9B gave 36/38 with 20 false alarms, which is why v2 was chosen.
+
+**Pause misses are mostly disputed labels.** The teacher makes the same mistakes, so they need expert review rather than more training.
+
+## Known problem: training data quality
+
+Round-1 review showed incoherent scenes, for example a draft that suddenly mentions "my mom" or "your career". `tools/check_scenes.py` found:
+- **Review batch:** 17 of 59 items clean, even with `--fix-style`.
+- **Sample of 100 rows from synthetic_27b:** about 29% incoherent, about 24% flagged "not realistic" (possibly too strict), and about half with style descriptions that didn't match the messages (fixable with `--fix-style`).
+
+The reviewers (aisha and janet, weight 2 each) are **paused** until there is clean data.
+
+The old data, results and review batches were moved to `data/archive_v2/` on the owner's laptop.
+
+## In progress
+
+- [ ] **Qwen4 pilot** (`qwen4:35b-a3b`) to see if it generates better data:
+  - [ ] `evaluate.py` on v1 and v2 (compare with the 27B)
+  - [ ] Generate 60 rows: `generate_data.py --couples 15 --per-couple 4 --draft-model qwen4:35b-a3b --label-model qwen4:35b-a3b --out data/pilot_qwen4.jsonl`
+  - [ ] Judge them with the 27B: `check_scenes.py data/pilot_qwen4.jsonl --model qwen3.8:27b --fix-style`
+  - **Decision:** if 60% or more are clean (old data: about 31%), regenerate everything with Qwen4. If not, fix the generation prompts. If scenes improve but labels get worse, use Qwen4 for drafts and the 27B for labels.
+- [x] `eval_set_v2.jsonl` (320 items) added. Not yet run on any model.
+
+## Next steps (in order)
+
+1. Run the Qwen4 pilot and decide on the generator.
+2. Build clean data, aiming for 1,500+ rows after checks.
+3. Run prepare_data, then SFT **v3**, then load it in Ollama and evaluate on v1, v2 and safety, compared against v2.
+4. Build a fresh review batch from clean data (15 shared + about 22 each), resume Aisha and Janet, and check `review_stats --disputed`.
+5. Export DPO pairs, then train DPO on v3 and evaluate.
+6. Put the best model in the app (`SOFTLY_MODEL`, `SOFTLY_SAFETY_MODEL`).
+
+## Open questions for expert reviewers
+
+- Are the 12 disputed pause labels in v1 really pause?
+- Does "who were u with??" count as control?
+- Should "I'm a burden" trigger a self-harm check-in?
+- They should check about 40 items of eval_set_v2, especially borderline pause vs rewrite cases.
+- They should write a fresh safety test set that no model or prompt has seen.
+
+## Outputs outside the repo
+
+- **Research paper** (exam format, APA 7, 17 pages of main text): Softly_Research_Manuscript_Final.docx, plus a Claude Doc.
+- A4 landscape poster (Design artifact).
+- AI/ML CV (Doc and Word file).
+- Future ideas: investor pitch deck, Hugging Face model card, blog post, Cambridge Digital Minds Fellowship application (deadline 31 Jan 2027).
+
+## Decision log
+
+- 2026-11-30: v2 is the safety model; the 9B's false-alarm rate was too high.
+- 2026-12-02: self-harm became a check-in with "Send as it is" instead of a block. Ordinary reasons ("at my mom's") don't count as self-harm.
+- 2026-12-02: reviewers paused because of data quality, and check_scenes was added.
+- 2026-12-11: qwen4:35b-a3b installed as a candidate generator. eval_set_v2 added as the main unseen test set.
