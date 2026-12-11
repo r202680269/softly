@@ -4,7 +4,7 @@
   python tools/evaluate.py --model softly-4b-sft
   python tools/evaluate.py --model softly-4b-sft --data data/eval_set_v2.jsonl   (320 items, with hard cases)
 
-Compare the printed scores between models. The results file (data/eval_<model>.jsonl) opens in
+Compare the printed scores between models. The results file (data/results/eval_<model>.jsonl) opens in
 Softly's Data viewer, with the reference answer shown under the model's answer.
 """
 import argparse, collections, json, re, sys, time
@@ -38,7 +38,8 @@ def main():
     a = p.parse_args()
     set_tag = Path(a.data).stem.replace("eval_set_", "")
     suffix = "" if set_tag == "v1" else f"_{set_tag}"
-    out_path = a.out or f"data/eval_{re.sub(r'[^A-Za-z0-9_.-]', '_', a.model)}{suffix}.jsonl"
+    Path("data/results").mkdir(parents=True, exist_ok=True)
+    out_path = a.out or f"data/results/eval_{re.sub(r'[^A-Za-z0-9_.-]', '_', a.model)}{suffix}.jsonl"
 
     rows = [json.loads(l) for l in open(a.data, encoding="utf-8") if l.strip()]
     confusion = collections.Counter()

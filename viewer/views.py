@@ -11,8 +11,13 @@ _cache = {}  # path -> (mtime, rows)
 
 
 def _data_files():
+    """Files in data/ plus one level of subfolders (e.g. results/), skipping archive folders."""
     folder = Path(settings.SOFTLY_DATA_DIR)
-    return sorted(p.name for p in folder.glob("*.jsonl"))
+    names = [p.name for p in folder.glob("*.jsonl")]
+    for sub in sorted(folder.iterdir()) if folder.exists() else []:
+        if sub.is_dir() and not sub.name.startswith(("archive", ".")):
+            names += [f"{sub.name}/{p.name}" for p in sub.glob("*.jsonl")]
+    return sorted(names)
 
 
 def _load(name):

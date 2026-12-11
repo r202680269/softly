@@ -54,7 +54,7 @@ Step-by-step commands are in `tools/TRAINING.md`.
 | `review/` | Expert review app: batches, items, votes, `ReviewerProfile` weights, gold check items. `export.py` builds the consensus. Management commands: `import_review_batch`, `create_reviewer`, `review_stats`, `export_dpo`. |
 | `viewer/` | `/viewer/` browses any `data/*.jsonl` as chats |
 | `tools/` | Data generation, checks, training, evaluation scripts, plus `TRAINING.md` |
-| `data/` | jsonl data. Only the eval sets are committed (see the rules below). `data/archive_v2/` holds old data locally. |
+| `data/` | Working jsonl files. Only the eval sets are committed (see the rules below). Model answers go to `data/results/`. Old data lives in `data/archive_*/`, which the viewer hides. `tools/tidy_data.py` moves old files there. |
 | `templates/`, `static/` | Purple heart UI |
 | `docker-compose.yml` | web (Daphne), Redis, optional Ollama profile |
 

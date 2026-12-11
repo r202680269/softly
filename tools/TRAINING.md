@@ -139,6 +139,15 @@ Watch `rewards/accuracies` and `rewards/margins` rise. Then repeat step 3 with t
 
 Set `SOFTLY_MODEL=softly-4b-dpo1` in `.env` and `docker compose up -d`. Every suggestion people accept, edit or ignore is logged in the admin for the next round.
 
+## Keeping data/ tidy
+
+Model answers from `evaluate.py` and `eval_safety.py` go to `data/results/`. When a round is finished, move its files out of the way, since nothing is deleted:
+```powershell
+python tools/tidy_data.py                 # shows the plan
+python tools/tidy_data.py --yes --archive archive_v3 --keep synthetic_v3.jsonl
+```
+The viewer shows `data/` and `data/results/` and hides `archive_*` folders.
+
 ## Rules for the data
 
 - `data/eval_set_v1.jsonl` is for evaluation only. `prepare_data.py` refuses it, and it must never go into training or candidates.
