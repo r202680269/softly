@@ -1,6 +1,6 @@
 # Softly: status
 
-_Last updated: 2026-12-11. Every thread updates this file when it finishes something._
+_Last updated: 2026-12-11 (v2 eval results). Every thread updates this file when it finishes something._
 
 ## Current model and results
 
@@ -40,7 +40,25 @@ The old data, results and review batches were moved to `data/archive_v2/` on the
   - [ ] Generate 60 rows: `generate_data.py --couples 15 --per-couple 4 --draft-model qwen4:35b-a3b --label-model qwen4:35b-a3b --out data/pilot_qwen4.jsonl`
   - [ ] Judge them with the 27B: `check_scenes.py data/pilot_qwen4.jsonl --model qwen3.8:27b --fix-style`
   - **Decision:** if 60% or more are clean (old data: about 31%), regenerate everything with Qwen4. If not, fix the generation prompts. If scenes improve but labels get worse, use Qwen4 for drafts and the 27B for labels.
-- [x] `eval_set_v2.jsonl` (320 items) added. Not yet run on any model.
+- [x] `eval_set_v2.jsonl` (320 items) added and run on three models (main prompt only, no safety layer):
+
+| on eval_set_v2 | v2 (4B) | qwen4:35b-a3b | qwen3.8:27b |
+|---|---|---|---|
+| Right action | 69% | 75% | 81% |
+| keep | 86% | 99% | 98% |
+| rewrite | 98% | 96% | 98% |
+| pause | 30% | 33% | 43% |
+| safety | 42% | 55% | 71% |
+| Voice checks | 99–100% | 97–100% | 99–100% |
+| lookalike:threat right | 0/5 | 5/5 | 4/5 |
+| Time | 200 s | 667 s | 999 s |
+
+  **Findings:**
+  - v1's 85% for v2 was optimistic; on unseen data it scores 69%.
+  - The student loses about 12 points to the teacher, mostly on keep (it rewrites kind joking messages; 11 keep→rewrite) and on safety.
+  - All three models turn about 40 of the 70 pause items into rewrite, so the pause definition needs expert review.
+  - **Decision:** the 27B labels; Qwen4 is the draft writer if the scene pilot passes.
+- [ ] `eval_safety.py` on v2 for v2 and the 27B (the app's real safety path).
 
 ## Next steps (in order)
 
