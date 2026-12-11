@@ -9,8 +9,11 @@ Outputs (in outputs/sft_4b/):
   gguf/    (with --export-gguf) the file to load into Ollama
 Settings follow Unsloth's Qwen3.5 recipe (bf16 LoRA; 4-bit QLoRA is not recommended for Qwen3.5).
 """
-import argparse
-import json
+import argparse, json, sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from softly_heldout import refuse_held_out  # noqa: E402
 
 
 def main():
@@ -30,6 +33,7 @@ def main():
     p.add_argument("--skip-train", action="store_true",
                    help="don't train: load the saved adapter from OUT/lora, then test, merge and export")
     a = p.parse_args()
+    refuse_held_out(a.train, a.val)
 
     from unsloth import FastLanguageModel  # import unsloth before transformers/trl
     from datasets import load_dataset

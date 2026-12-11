@@ -27,7 +27,7 @@ def main():
 
     data = Path(a.data)
     arch = data / a.archive
-    files = [f for f in data.glob("*.jsonl") if not f.name.startswith("eval_set_") and f.name not in a.keep]
+    files = [f for f in data.glob("*.jsonl") if not f.name.startswith(("eval_set_", "dev_set_")) and f.name not in a.keep]
     if a.results and (data / "results").is_dir():
         files += list((data / "results").glob("*.jsonl"))
 

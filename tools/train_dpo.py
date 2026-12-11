@@ -6,7 +6,11 @@ The reference model is the SFT model itself (a fresh LoRA is added on top of the
 SFT weights, and TRL uses the model with that LoRA switched off as the reference).
 Start small: try --limit 50 first to check everything runs.
 """
-import argparse
+import argparse, sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from softly_heldout import refuse_held_out  # noqa: E402
 
 
 def main():
@@ -23,6 +27,7 @@ def main():
     p.add_argument("--limit", type=int, default=0)
     p.add_argument("--export-gguf", default="")
     a = p.parse_args()
+    refuse_held_out(a.pairs)
 
     from unsloth import FastLanguageModel
     try:

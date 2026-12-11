@@ -49,3 +49,14 @@ class SuggestFlowTests(SimpleTestCase):
         out = self.run_suggest(mock.Mock(), draft="i just want to end it all")
         self.assertEqual(out["safety_kind"], "self_harm")
         self.assertIn("109", out["support"])
+
+
+class HeldOutGuardTests(SimpleTestCase):
+    def test_eval_and_dev_sets_refused(self):
+        from softly_heldout import is_held_out, refuse_held_out
+        for p in ["data/eval_set_v2.jsonl", "data/dev_set_safety_v1.jsonl", r"C:\x\data\Dev_Set_new.jsonl"]:
+            self.assertTrue(is_held_out(p), p)
+            with self.assertRaises(SystemExit):
+                refuse_held_out("data/synthetic.jsonl", p)
+        self.assertFalse(is_held_out("data/synthetic_dev_set.jsonl"))
+        refuse_held_out("data/synthetic.jsonl", None)  # no exit

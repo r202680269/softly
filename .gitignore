@@ -13,6 +13,7 @@ venv/
 # data: keep the eval set, never commit generated or real user data
 data/*.jsonl
 !data/eval_set_*.jsonl
+!data/dev_set_*.jsonl
 data/results/
 data/archive*/
 

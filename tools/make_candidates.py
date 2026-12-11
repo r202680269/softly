@@ -11,6 +11,7 @@ from pathlib import Path
 import ollama
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from softly_heldout import refuse_held_out  # noqa: E402
 from softly_prompts import SCHEMA, chat_messages  # noqa: E402
 
 
@@ -38,6 +39,7 @@ def main():
     p.add_argument("--limit", type=int, default=200)
     p.add_argument("--out", default="data/review_round1.jsonl")
     a = p.parse_args()
+    refuse_held_out(a.pool, a.out)
     models = [m.strip() for m in a.models.split(",") if m.strip()]
 
     rows = [json.loads(l) for l in open(a.pool, encoding="utf-8") if l.strip()][:a.limit]

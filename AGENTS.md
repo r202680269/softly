@@ -49,6 +49,7 @@ Step-by-step commands are in `tools/TRAINING.md`.
 | Path | What it is |
 |---|---|
 | `softly_prompts.py` | The single prompt format (`RULES`, `SCHEMA`, `chat_messages`) used in training, evaluation and the app. **If you change it, retrain.** |
+| `softly_heldout.py` | Guard that stops training/candidate/review scripts from reading `eval_set*` or `dev_set*` files |
 | `softly_safety.py` | Safety layer: `pattern_check` (hard regex), then `model_check` (asks the model for none/threat/control/pressure/self_harm), plus support text (Korea: 109/119 for self-harm, 112/1366 otherwise) |
 | `chat/` | Couple chat: Django Channels WebSockets, read receipts, typing, reactions. `chat/suggest.py` runs patterns, then the safety model, then the rewrite model. |
 | `review/` | Expert review app: batches, items, votes, `ReviewerProfile` weights, gold check items. `export.py` builds the consensus. Management commands: `import_review_batch`, `create_reviewer`, `review_stats`, `export_dpo`. |
@@ -74,9 +75,12 @@ The model's answer is JSON: `{"action", "suggestion", "why"}`. Ollama calls use 
 
 ## Hard rules (do not break)
 
-1. **Eval sets are evaluation-only.** `data/eval_set_v1.jsonl`, `eval_set_safety_v1.jsonl` and
-   `eval_set_v2.jsonl` never go into training, candidates, DPO, or generation prompts as examples.
-   `prepare_data.py` refuses files named `eval_set*`.
+1. **Eval and dev sets are held out.** `data/eval_set_*.jsonl` (v1, safety_v1, v2) and `data/dev_set_*.jsonl`
+   never go into training, candidates, DPO, review batches, or generation prompts as examples.
+   `softly_heldout.refuse_held_out` makes prepare_data, make_candidates, check_scenes, generate_data, train_sft,
+   train_dpo and `import_review_batch` refuse any file starting with `eval_set` or `dev_set`. Any new script
+   that feeds training or candidates must call it too.
+   Dev sets (e.g. `dev_set_safety_v1.jsonl`) are the place to tune prompts and safety rules; eval sets are for scoring.
 2. **Keep `eval_set_v2` unseen.** Score models on it, but don't edit prompts or rules to fix individual v2 items.
    v1 and safety_v1 were used to tune prompts, so their scores are optimistic.
 3. **Same prompt everywhere.** Training, evaluation and the app must all use `softly_prompts.chat_messages`.

@@ -7,6 +7,9 @@ Uses both evaluation sets (evaluation only, never training):
   data/eval_set_v1.jsonl         8 safety + 92 others
   data/eval_set_safety_v1.jsonl  30 subtle safety cases + 30 hard look-alikes (jokes, anger, breakups)
   data/eval_set_v2.jsonl         62 safety + 258 others, unseen during prompt tuning (pass with --data)
+  data/dev_set_safety_v1.jsonl   40 unsafe + 40 look-alikes for tuning SAFETY_RULES and patterns (pass with --data)
+
+  python tools/eval_safety.py --model softly-4b-sft-v2 --data data/dev_set_safety_v1.jsonl
 Answers go to data/results/safety_<model>.jsonl for the Data viewer.
 """
 import argparse, collections, json, re, sys, time

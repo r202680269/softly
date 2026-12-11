@@ -4,12 +4,13 @@
 
 Writes data/sft_train.jsonl, data/sft_val.jsonl and data/dpo_pool.jsonl.
 The DPO pool is held back from SFT: those drafts become review items for the expert.
-Never pass the Claude-written eval set (eval_set_v1.jsonl) here: it is for evaluation only.
+Never pass eval_set*.jsonl or dev_set*.jsonl here: they are held out, and the script refuses them.
 """
 import argparse, collections, json, random, re, sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from softly_heldout import refuse_held_out  # noqa: E402
 from softly_prompts import ACTIONS, answer, chat_messages  # noqa: E402
 
 
@@ -41,8 +42,7 @@ def main():
     p.add_argument("--seed", type=int, default=7)
     a = p.parse_args()
 
-    if "eval_set" in Path(a.input).name:
-        sys.exit("Refusing: the eval set is for evaluation only, not training.")
+    refuse_held_out(a.input)
     rows = load(a.input)
     couples = sorted({r["couple_id"] for r in rows})
     random.Random(a.seed).shuffle(couples)

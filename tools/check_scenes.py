@@ -22,6 +22,9 @@ import sys
 import time
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from softly_heldout import refuse_held_out  # noqa: E402
+
 EMOJI = re.compile("[\U0001F300-\U0001FAFF☀-➿⭐❤]")
 
 SCENE_CHECK = """You check one synthetic example of text messages between two partners.
@@ -149,6 +152,7 @@ def main():
                    help="correct the style description to match the messages instead of dropping the row")
     a = p.parse_args()
 
+    refuse_held_out(a.path)
     src = Path(a.path)
     rows = [json.loads(l) for l in open(src, encoding="utf-8") if l.strip()]
     if a.limit:

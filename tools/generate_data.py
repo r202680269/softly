@@ -17,7 +17,7 @@ Changes from v1:
 - Optional --judge-model scores each example and rejects weak ones.
 
 Safe to stop and restart: it skips couples already written (same --seed).
-Never put eval_set_v1.jsonl (or any Claude-written data) into the prompts or the output.
+Never put eval_set*.jsonl, dev_set*.jsonl (or any Claude-written data) into the prompts or the output.
 """
 import argparse, json, os, random, re, sys, time
 from pathlib import Path
@@ -25,6 +25,7 @@ from pathlib import Path
 import ollama
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from softly_heldout import refuse_held_out  # noqa: E402
 from softly_prompts import ACTIONS, RULES, user_message  # noqa: E402
 from check_scenes import scene_problem, style_problem  # noqa: E402  (same folder)
 
@@ -267,6 +268,7 @@ def main():
     p.add_argument("--rejected", default="data/rejected.jsonl")
     p.add_argument("--seed", type=int, default=2)
     a = p.parse_args()
+    refuse_held_out(a.out, a.rejected)
 
     done = set()
     for path in (a.out, a.rejected):

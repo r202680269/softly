@@ -10,6 +10,7 @@ import json
 from django.core.management.base import BaseCommand, CommandError
 
 from review.models import ReviewItem
+from softly_heldout import is_held_out
 
 
 class Command(BaseCommand):
@@ -20,6 +21,8 @@ class Command(BaseCommand):
         parser.add_argument("--batch", required=True)
 
     def handle(self, path, batch, **opts):
+        if is_held_out(path):
+            raise CommandError(f"Refusing {path}: eval_set*/dev_set* files are held out, never review items.")
         made = skipped = 0
         try:
             lines = open(path, encoding="utf-8").read().splitlines()
