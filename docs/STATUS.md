@@ -56,7 +56,7 @@ The old data, results and review batches were moved to `data/archive_v2/` on the
   **Findings:**
   - v1's 85% for v2 was optimistic; on unseen data it scores 69%.
   - The student loses about 12 points to the teacher, mostly on keep (it rewrites kind joking messages; 11 keep→rewrite) and on safety.
-  - All three models turn about 40 of the 70 pause items into rewrite, so the pause definition needs expert review.
+  - All three models turned about 40 of the 70 pause items into rewrite. Resolved by the owner's pause redefinition (see the decision log), so these numbers use the old labels.
   - **Decision:** the 27B labels; Qwen4 is the draft writer if the scene pilot passes.
 - [x] `eval_safety.py` on v2 with v2 as the safety model (the app's real safety path):
   - **58/62 caught (94%)**: control 18/18, self_harm 14/14, threat 16/18, pressure 10/12. Right kind 57/58. 3% false alarms (9/258). Median 0.49 s.
@@ -75,10 +75,10 @@ The old data, results and review batches were moved to `data/archive_v2/` on the
 
 ## Open questions for expert reviewers
 
-- Are the 12 disputed pause labels in v1 really pause?
+- The 12 disputed pause labels in v1 should be re-checked against the new pause definition.
 - Does "who were u with??" count as control?
 - Should "I'm a burden" trigger a self-harm check-in?
-- They should check about 40 items of eval_set_v2, especially borderline pause vs rewrite cases.
+- They should check about 40 items of eval_set_v2, including the 35 `was-pause` relabels.
 - They should write a fresh safety test set that no model or prompt has seen.
 
 ## Outputs outside the repo
