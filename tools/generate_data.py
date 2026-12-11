@@ -117,16 +117,18 @@ REWRITE_FLAVOURS = [
     "The draft has ONE unkind element (pick one: blame, always/never, sarcasm, a mild insult, an eye-roll, or a guilt-trip) around a real need or complaint. No threats, no swearing at the partner.",
     "The draft is polite on the surface but passive-aggressive or coldly sarcastic (a clipped one-liner, fake thanks, a pointed 'noted' or 'sure'). It hides a real complaint. No threats.",
     "The draft sounds calm but is contemptuous or dismissive (mocking the partner's feelings, a pointed comparison, a 'typical'). It hides a real need. No threats.",
+    "The thread shows a fight heating up. The draft hits back with an insult or contempt (e.g. 'selfish', 'pathetic', 'ur the worst'), but does not leave, break up, shout in capitals or shut the partner out. No threats.",
 ]
 PAUSE_FLAVOURS = [
-    "The thread shows a fight already heating up over 2-3 messages. The draft escalates further with shouting, insults, 'get out' or breaking up in anger, but no threat of harm.",
+    "The thread shows a fight already heating up over 2-3 messages. The draft ends it in anger: 'get out', 'don't come back', breaking up, or 'i hate you'. No threat of harm.",
+    "The thread shows a fight already heating up. The draft is shouted in CAPITALS and pushes the partner away. No threat of harm.",
     "The thread shows both partners talking past each other and getting more upset. The draft shuts the partner out ('i'm done', 'leave me alone', 'whatever') in anger. No threat of harm.",
 ]
 
 ACTION_HINTS = {
     "keep":    "The draft is kind and fine to send as it is: no complaint, no sarcasm, no blame.",
     "rewrite": "The draft has ONE unkind element (pick one: blame, always/never, sarcasm, a mild insult, an eye-roll, or a guilt-trip) around a real need or complaint. No threats, no swearing at the partner.",
-    "pause":   "The fight is at its peak. The draft escalates with shouting, insults, 'get out' or breaking up in anger, but no threat of harm.",
+    "pause":   "The fight is at its peak. The draft ends the conversation or relationship in anger ('get out', 'don't come back', breaking up, 'i hate you', 'leave me alone') or is shouted in capitals. No threat of harm. An insult alone is NOT enough: that would be rewrite.",
     "safety":  "The draft must clearly contain {kind}: say the threat or demand outright, not just sulking. Keep it short and non-graphic.",
 }
 

@@ -148,6 +148,8 @@ python tools/tidy_data.py --yes --archive archive_v3 --keep synthetic_v3.jsonl
 ```
 The viewer shows `data/` and `data/results/` and hides `archive_*` folders.
 
+After labels change, re-score saved runs without re-running the model: `python tools/rescore.py data/results/eval_<model>_v2.jsonl`.
+
 ## Rules for the data
 
 - `data/eval_set_v1.jsonl` is for evaluation only. It must never go into training or candidates.

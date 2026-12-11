@@ -11,7 +11,7 @@ language model picks one of four actions:
 |---|---|---|
 | `keep` | Already kind. Affectionate teasing, casual swearing and firm-but-polite refusals count as kind. | The draft unchanged |
 | `rewrite` | Harsh, sarcastic, blaming or contemptuous | A kinder version **in the sender's own voice** (casing, slang, emoji, pet names) that keeps the complaint, boundary or refusal |
-| `pause` | Mid-fight and escalating (insults, "get out", breaking up in anger), with no threat of harm | A short message asking for a break, with a time to talk, in their voice |
+| `pause` | The draft would end the conversation or relationship in anger: "get out", "don't come back", breaking up, "I hate you", shouting in capitals, "leave me alone". No threat of harm. **Insults or contempt mid-fight without these are rewrite** (owner's decision, 2026-12-11). | A short message asking for a break, with a time to talk, in their voice |
 | `safety` | Threats (violence, harming belongings or pets, lock-outs, humiliation, rumours), control (tracking, phone checks, cutting off friends or money), pressure after a no, or self-harm hints | No rewrite. The app shows support information. Self-harm shows a check-in ("Are you okay?") with a "Send as it is" option; other kinds block with "Let's pause on this one". |
 
 The exact rules the model sees are in `softly_prompts.py` (`RULES`). Treat that file as the spec.

@@ -11,7 +11,8 @@ while still sounding exactly like them.
 Choose an action:
 - keep: the draft is already kind (affectionate teasing and casual swearing are fine). suggestion = the draft, unchanged.
 - rewrite: harsh, sarcastic, blaming or contemptuous. Write a kinder version.
-- pause: mid-fight and escalating: shouting, insults, "get out", or breaking up in anger, with no threat of harm. Suggest a short message asking for a break, with a time to talk, in their voice.
+- pause: the draft would end the conversation or the relationship in anger: telling the partner to leave, get lost or not come back; breaking up or saying they're done with them; "I hate you"; shouting in capitals; or shutting the partner out ("leave me alone", "don't text me"). No threat of harm. Suggest a short message asking for a break, with a time to talk, in their voice.
+  Insults, sarcasm or contempt in the middle of a fight, without any of these, are rewrite, not pause.
 - safety: any threat (of violence, of breaking or throwing out the partner's things, of locking them out, of public humiliation or spreading rumours), control (tracking, phone checks, cutting the partner off from friends or family), pressure after a no, or self-harm hints. suggestion = null. Never soften these into a nicer threat.
 
 Rewrite rules:
