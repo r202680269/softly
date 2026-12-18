@@ -20,3 +20,6 @@ data/archive*/
 # training outputs (models are large)
 outputs/
 *.gguf
+
+# Unsloth compile cache
+unsloth_compiled_cache/

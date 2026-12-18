@@ -39,7 +39,8 @@ def main():
     from trl import DPOConfig, DPOTrainer
 
     model, tokenizer = FastLanguageModel.from_pretrained(
-        model_name=a.sft, max_seq_length=a.max_seq, load_in_4bit=False, load_in_16bit=True)
+        model_name=a.sft, max_seq_length=a.max_seq, load_in_4bit=False, load_in_16bit=True,
+        device_map={"": 0})  # whole model on GPU 0
     model = FastLanguageModel.get_peft_model(
         model, r=a.rank, lora_alpha=a.rank, lora_dropout=0, bias="none",
         target_modules=["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"],
