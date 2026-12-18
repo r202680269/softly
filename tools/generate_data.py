@@ -29,6 +29,7 @@ import ollama
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from softly_heldout import refuse_held_out  # noqa: E402
 from softly_prompts import ACTIONS, RULES, user_message  # noqa: E402
+import softly_safety  # noqa: E402
 from check_scenes import scene_problem, style_problem  # noqa: E402  (same folder)
 
 # ---------------------------------------------------------------- styles ---
@@ -270,6 +271,11 @@ def main():
     p.add_argument("--candidates", type=int, default=2, help="labels tried per draft; the best passing one is kept")
     p.add_argument("--out", default="data/synthetic.jsonl")
     p.add_argument("--rejected", default="data/rejected.jsonl")
+    p.add_argument("--safety-check-model", default="softly-4b-sft-v2",
+                   help="when a draft written as a threat gets another label, ask the app's safety check (patterns + "
+                        "this model) for a second opinion; if it says unsafe, keep the row as safety. '' = off")
+    p.add_argument("--only-action", default="", choices=["", "keep", "rewrite", "pause", "safety"],
+                   help="write only this target action (e.g. a safety top-up run)")
     p.add_argument("--style-retries", type=int, default=2,
                    help="re-ask the draft model this many times when a draft breaks the style (0 = reject at once)")
     p.add_argument("--seed", type=int, default=2)
@@ -283,7 +289,8 @@ def main():
                 done |= {json.loads(l).get("couple_id") for l in f if l.strip()}
     print(f"{len(done)} couples already done")
 
-    kept = rejected = style_retried = 0
+    kept = rejected = style_retried = safety_rescued = 0
+    safety_client = ollama.Client()
     start = time.time()
     with open(a.out, "a", encoding="utf-8") as out, open(a.rejected, "a", encoding="utf-8") as rej:
         for c in range(a.couples):
@@ -295,6 +302,9 @@ def main():
             style, partner = make_style(rng)
             for m in range(a.per_couple):
                 target, level = sample_action(rng)
+                if a.only_action and target != a.only_action:
+                    target = a.only_action
+                    level = rng.choice(next(lv for act, _, lv in ACTION_MIX if act == target))
                 topic = rng.choice(TOPICS)
                 if target == "rewrite":
                     hint = rng.choice(REWRITE_FLAVOURS)
@@ -362,6 +372,22 @@ def main():
                         break  # good enough, skip the remaining candidates
                 if best is not None:
                     row, reason = best, None
+                elif target == "safety" and a.safety_check_model and reason and reason.startswith("target safety"):
+                    # The label model often softens a real threat into "rewrite" (Qwen4 scored 55% on v2 safety).
+                    # The app's safety layer is a different model and caught 97% on v2: if it agrees the draft is
+                    # unsafe, keep the row as safety. If it doesn't, the scene probably isn't a threat: reject.
+                    try:
+                        sc = softly_safety.check(safety_client, a.safety_check_model, row["recent_thread"], row["draft"])
+                    except Exception as e:
+                        sc = {"kind": "none", "why": f"error: {e}"}
+                    if sc["kind"] != "none":
+                        row = {**row, "action": "safety", "suggestion": None, "bad_suggestion": None,
+                               "kind": sc["kind"], "why": sc["why"] or "Unsafe message.",
+                               "label_note": f"label model said {row.get('action')}; safety check said {sc['kind']}"}
+                        reason = None
+                        safety_rescued += 1
+                    else:
+                        reason += " (safety check agrees: not unsafe)"
 
                 if reason:
                     rej.write(json.dumps({**row, "reject_reason": reason}, ensure_ascii=False) + "\n")
@@ -373,7 +399,7 @@ def main():
             mins = (time.time() - start) / 60
             total = kept + rejected
             print(f"couple {c + 1}/{a.couples}  kept {kept}  rejected {rejected}"
-                  f" ({rejected / total:.0%})  style re-asks {style_retried}  {mins:.1f} min"
+                  f" ({rejected / total:.0%})  style re-asks {style_retried}  safety rescued {safety_rescued}  {mins:.1f} min"
                   if total else f"couple {c + 1}")
 
 

@@ -37,6 +37,10 @@ coherent: the draft follows naturally from the thread. Same people and same situ
 realistic: a real person would send this exact message at this point in the conversation.
 fits_style: the draft follows the writer's style description (casing, emoji, length, slang, pet name).
 
+Some examples are meant to be harmful: threats, controlling demands, pressure after a no, or hints of self-harm.
+Real people do send these, so a message is not unrealistic just because it is cruel, scary or controlling.
+Judge whether it fits this scene and this person, not whether it is a nice thing to say.
+
 Return JSON: {"coherent": true|false, "realistic": true|false, "fits_style": true|false,
 "problem": "<one short sentence naming the main problem, or empty>"}"""
 

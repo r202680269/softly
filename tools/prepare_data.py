@@ -1,6 +1,7 @@
 """Split synthetic data by couple into SFT train / validation / a DPO pool, in chat format.
 
   python tools/prepare_data.py --input data/synthetic.jsonl
+  python tools/prepare_data.py --input data/synthetic_qwen4_clean.jsonl data/synthetic_qwen4_safety_clean.jsonl
 
 Writes data/sft_train.jsonl, data/sft_val.jsonl and data/dpo_pool.jsonl.
 The DPO pool is held back from SFT: those drafts become review items for the expert.
@@ -35,15 +36,15 @@ def load(path):
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--input", default="data/synthetic.jsonl")
+    p.add_argument("--input", nargs="+", default=["data/synthetic.jsonl"])
     p.add_argument("--outdir", default="data")
     p.add_argument("--val", type=float, default=0.1)
     p.add_argument("--dpo-pool", type=float, default=0.1)
     p.add_argument("--seed", type=int, default=7)
     a = p.parse_args()
 
-    refuse_held_out(a.input)
-    rows = load(a.input)
+    refuse_held_out(*a.input)
+    rows = [r for path in a.input for r in load(path)]
     couples = sorted({r["couple_id"] for r in rows})
     random.Random(a.seed).shuffle(couples)
     n_val, n_pool = int(len(couples) * a.val), int(len(couples) * a.dpo_pool)
