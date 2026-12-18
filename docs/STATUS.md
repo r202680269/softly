@@ -122,7 +122,7 @@ The old data, results and review batches were moved to `data/archive_v2/` on the
 1. Run the Qwen4 pilot and decide on the generator.
 2. Build clean data, aiming for 1,500+ rows after checks.
 3. Run prepare_data, then SFT **v3**, then load it in Ollama and evaluate on v1, v2 and safety, compared against v2.
-4. Build a fresh review batch from clean data (15 shared + about 22 each), resume Reviewers A and B, and check `review_stats --disputed`.
+4. **Review round 2 (started 2026-12-18):** candidates from v3's DPO pool (`dpo_pool_v3.jsonl`, 116 rows held out of SFT) by softly-4b-sft-v3 and qwen3.5:9b, 2 each. Batches `r2_shared` (15, both reviewers), `r2_a` and `r2_b`. Then `review_stats --batch r2_shared --disputed`.
 5. Export DPO pairs, then train DPO on v3 and evaluate.
 6. Put the best model in the app (`SOFTLY_MODEL`, `SOFTLY_SAFETY_MODEL`).
 
