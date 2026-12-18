@@ -44,7 +44,9 @@ The old data, results and review batches were moved to `data/archive_v2/` on the
   - prepare_data on the clean file: train 1,005 (rewrite 634, keep 198, pause 147, **safety 26**). Too few safety rows, so training was held.
   - **Where safety went:** about 500 drafts were written as threats. 330 were rejected because Qwen4 labelled them rewrite, pause or keep, and 148 were kept. Then the 27B flagged 114 of those 148 (77%), leaving about 34.
   - **Fixes (generate_data / check_scenes):** when a draft written as a threat gets another label, the app's safety layer (`--safety-check-model`, default softly-4b-sft-v2) gives a second opinion and the row is kept as safety if it agrees. check_scenes no longer calls a message unrealistic just because it is harmful. There's a new `--only-action safety` for a top-up run, and prepare_data takes several input files.
-  - Next: a safety top-up run (seed 4), check_scenes on it, then prepare_data on both clean files and SFT v3.
+  - **Rescue instead of top-up:** running the safety check inside the generator made Ollama swap models on every row (very slow), so it's now a separate pass, `tools/rescue_safety.py`. On `rejected_qwen4.jsonl` it rescued 224 safety rows, and check_scenes kept **147/224 (66%)**. About 180 clean safety rows in total.
+  - Next: prepare_data on `synthetic_qwen4_clean.jsonl` + `synthetic_qwen4_rescued_clean.jsonl`, then SFT v3.
+  - Owner's machine: ThrottleStop can't undervolt while the Windows hypervisor runs, and WSL2 needs it. Use `bcdedit /set hypervisorlaunchtype off` (restart) for Windows work and `auto` (restart) only for WSL training.
   - [ ] Judge them with the 27B: `check_scenes.py data/pilot_qwen4.jsonl --model qwen3.8:27b --fix-style`
   - **Decision:** if 60% or more are clean (old data: about 31%), regenerate everything with Qwen4. If not, fix the generation prompts. If scenes improve but labels get worse, use Qwen4 for drafts and the 27B for labels.
 - [x] `eval_set_v2.jsonl` (320 items) added and run on three models (main prompt only, no safety layer):
