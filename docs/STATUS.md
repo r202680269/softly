@@ -29,7 +29,7 @@ Round-1 review showed incoherent scenes, for example a draft that suddenly menti
 - **Review batch:** 17 of 59 items clean, even with `--fix-style`.
 - **Sample of 100 rows from synthetic_27b:** about 29% incoherent, about 24% flagged "not realistic" (possibly too strict), and about half with style descriptions that didn't match the messages (fixable with `--fix-style`).
 
-The reviewers (aisha and janet, weight 2 each) are **paused** until there is clean data.
+The two expert reviewers (Reviewer A and Reviewer B, weight 2 each) are **paused** until there is clean data.
 
 The old data, results and review batches were moved to `data/archive_v2/` on the owner's laptop.
 
@@ -103,7 +103,7 @@ The old data, results and review batches were moved to `data/archive_v2/` on the
 1. Run the Qwen4 pilot and decide on the generator.
 2. Build clean data, aiming for 1,500+ rows after checks.
 3. Run prepare_data, then SFT **v3**, then load it in Ollama and evaluate on v1, v2 and safety, compared against v2.
-4. Build a fresh review batch from clean data (15 shared + about 22 each), resume Aisha and Janet, and check `review_stats --disputed`.
+4. Build a fresh review batch from clean data (15 shared + about 22 each), resume Reviewers A and B, and check `review_stats --disputed`.
 5. Export DPO pairs, then train DPO on v3 and evaluate.
 6. Put the best model in the app (`SOFTLY_MODEL`, `SOFTLY_SAFETY_MODEL`).
 

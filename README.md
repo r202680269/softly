@@ -1,5 +1,34 @@
 # Softly
 
+Softly is a research project on helping couples talk to each other more kindly. Before one partner's message
+is sent, a small language model running locally (a fine-tuned Qwen3.5-4B) does one of four things. It keeps
+a message that is already kind. It rewrites a harsh one into a kinder version in the sender's own voice. It
+suggests a pause when a fight is escalating. It shows support information instead when a message contains
+threats, control, pressure or hints of self-harm.
+
+## How this was built
+
+I designed Softly, made the research decisions and ran every experiment on my own laptop (RTX 4090 Laptop GPU).
+That includes the synthetic data generation, fine-tuning, evaluation and the safety work. I used Claude (Anthropic)
+as an AI coding assistant to write and refactor much of the code. That is why many commits are co-authored by
+Claude. The decisions, and the reasons behind them, are recorded in [`docs/STATUS.md`](docs/STATUS.md)
+(see the decision log).
+
+What the project shows:
+- **Pipeline:** local teacher models generate synthetic couples, threads and labels. A different model judges
+  scene quality (`tools/check_scenes.py`). The 4B student is fine-tuned with LoRA (Unsloth), then served through
+  Ollama in a Django Channels chat app.
+- **Honest evaluation:** held-out test sets are never used for training or prompt tuning, and the training
+  scripts refuse them (`softly_heldout.py`). Rules are tuned on separate dev sets, and the unseen test set is run
+  once. Results include the misses (see the before/after tables in `docs/STATUS.md`).
+- **Layered safety:** high-precision patterns, then a safety-only model question, a re-check with joke words
+  removed, and look-alike filters in code. On the unseen set this catches 97% of unsafe drafts.
+- **Expert review:** a review app with weighted reviewers and hidden gold items, feeding DPO.
+
+`AGENTS.md` is the guide for AI agents working on the repo, and `tools/TRAINING.md` has the step-by-step commands.
+
+## The app
+
 A purple, heart-filled Django app with two parts:
 
 - **Data viewer** (`/viewer/`): browse your `.jsonl` files (synthetic data, eval sets) as chat conversations, with the kinder version shown in a heart card. Filter by action, search drafts, switch files.
