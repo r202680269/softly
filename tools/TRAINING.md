@@ -31,7 +31,7 @@ Keep the repo inside Linux (`~/softly`), not under `/mnt/c`: it is much faster.
 python tools/generate_data.py --couples 750 --judge-model qwen3.5:9b --out data/synthetic.jsonl
 ```
 The judge scores every example and rejects weak ones; slower, but the training data is much cleaner.
-For a top-up of one action, add `--only-action safety` (with a new `--seed` and `--out`). Drafts written as threats that the label model softens get a second opinion from the app's safety layer (`--safety-check-model`, default softly-4b-sft-v2).
+For a top-up of one action, add `--only-action safety` (with a new `--seed` and `--out`). Drafts written as threats that the label model softens go to the rejected file; afterwards, `python tools/rescue_safety.py data/rejected_X.jsonl --out data/X_rescued.jsonl` asks the app's safety layer (softly-4b-sft-v2) for a second opinion and keeps the ones it calls unsafe. Then run check_scenes on the rescued file.
 Check the rejection % it prints after ~20 couples, and read a few rows in the Data viewer before letting it run overnight.
 
 ## 1b. Prepare the data (Ubuntu)

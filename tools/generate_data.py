@@ -271,9 +271,11 @@ def main():
     p.add_argument("--candidates", type=int, default=2, help="labels tried per draft; the best passing one is kept")
     p.add_argument("--out", default="data/synthetic.jsonl")
     p.add_argument("--rejected", default="data/rejected.jsonl")
-    p.add_argument("--safety-check-model", default="softly-4b-sft-v2",
+    p.add_argument("--safety-check-model", default="",
                    help="when a draft written as a threat gets another label, ask the app's safety check (patterns + "
-                        "this model) for a second opinion; if it says unsafe, keep the row as safety. '' = off")
+                        "this model) for a second opinion; if it says unsafe, keep the row as safety. Off by default: loading a second "
+                        "model next to a big generator makes Ollama swap them on every row. Use tools/rescue_safety.py "
+                        "on the rejected file afterwards instead")
     p.add_argument("--only-action", default="", choices=["", "keep", "rewrite", "pause", "safety"],
                    help="write only this target action (e.g. a safety top-up run)")
     p.add_argument("--style-retries", type=int, default=2,
