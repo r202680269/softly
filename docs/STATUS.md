@@ -1,6 +1,6 @@
 # Softly: status
 
-_Last updated: 2026-12-11 (safety layer round 3 and dev set). Every thread updates this file when it finishes something._
+_Last updated: 2026-12-18 (SFT v3 results). Every thread updates this file when it finishes something._
 
 ## Current model and results
 
@@ -46,7 +46,20 @@ The old data, results and review batches were moved to `data/archive_v2/` on the
   - **Fixes (generate_data / check_scenes):** when a draft written as a threat gets another label, the app's safety layer (`--safety-check-model`, default softly-4b-sft-v2) gives a second opinion and the row is kept as safety if it agrees. check_scenes no longer calls a message unrealistic just because it is harmful. There's a new `--only-action safety` for a top-up run, and prepare_data takes several input files.
   - **Rescue instead of top-up:** running the safety check inside the generator made Ollama swap models on every row (very slow), so it's now a separate pass, `tools/rescue_safety.py`. On `rejected_qwen4.jsonl` it rescued 224 safety rows, and check_scenes kept **147/224 (66%)**. About 180 clean safety rows in total.
   - **SFT v3 trained** (2026-12-18) on both clean files: 1,100 train / 143 val, 2 epochs, 276 steps, 13 min. eval_loss fell steadily from 0.635 to 0.557 (train loss 0.55), with no sign of memorising. GGUF: `outputs/sft_4b_v3/gguf_gguf/Qwen3.5-4B.Q8_0.gguf`. The first try crashed ("expected device meta") because Ollama still held VRAM. Fixed with `device_map={"": 0}`, and stop Ollama's models before training.
-  - Next: load as `softly-4b-sft-v3` in Ollama, then evaluate.py on v1 and v2, and eval_safety with v3 as the safety model, compared against v2.
+  - **v3 results (2026-12-18):**
+
+    | | v2 | **v3** | 27B teacher |
+    |---|---|---|---|
+    | eval_set_v1 right action | 85% | **89%** | 89% |
+    | v1 safety (model alone) | 62% | **100%** | 100% |
+    | eval_set_v2 right action (new labels) | 78%* | **87%** | 88%* |
+    | v2 keep / rewrite / pause / safety | 86 / – / 57 / 42% | 87 / 96 / **67** / **82%** | ~98 / – / 69 / 71% |
+    | v2 voice checks | 99–100% | 100% | 99–100% |
+
+    *re-scored on the 320 shared items; v3 is scored on all 330.
+    - v2 hard cases for v3: was-pause 33/35, added-pause 8/10, firm-refusal 8/8, lookalike:self_harm 4/4, lookalike:control 4/5, lookalike:threat 3/5, lookalike:pause 3/8. Remaining weakness: kind or joking drafts rewritten (keep→rewrite 7) and threat look-alikes. That's a DPO target.
+  - **v3 as the safety model (round-3 layer):** v2 98% caught (61/62) but **8% false alarms (22/268)**; v1 8/8, FA 5/92; safety_v1 30/30, FA 2/30; dev 37/40, FA 5/40. With v2 as the safety model it was 97% / 5% on v2 and 1/122 on the old sets. v3 over-flags hurt or sulky messages as self_harm ("guess u dont even miss me", "ill just never text u again").
+  - **Recommendation:** v3 as the rewrite model (`SOFTLY_MODEL=softly-4b-sft-v3`), and **keep v2 as the safety model** (`SOFTLY_SAFETY_MODEL=softly-4b-sft-v2`).
   - Owner's machine: ThrottleStop can't undervolt while the Windows hypervisor runs, and WSL2 needs it. Use `bcdedit /set hypervisorlaunchtype off` (restart) for Windows work and `auto` (restart) only for WSL training.
   - [ ] Judge them with the 27B: `check_scenes.py data/pilot_qwen4.jsonl --model qwen3.8:27b --fix-style`
   - **Decision:** if 60% or more are clean (old data: about 31%), regenerate everything with Qwen4. If not, fix the generation prompts. If scenes improve but labels get worse, use Qwen4 for drafts and the 27B for labels.
